@@ -27,7 +27,7 @@ One package, `kde-frameworks/kwidgetsaddons` 6.32.0, with Clang 23 and 32 jobs o
 | Header built first, as planned | 6.42 s | 1.72x |
 | Header built alongside the compile | 5.25 s | 2.10x |
 
-The times include building the header, and every object file came out byte-identical. This was a hand-made test, not the finished tool.
+The times include building the header, and every object file came out byte-identical. This was a hand-made test, not the finished tool. The safety rules have become stricter since: one more round under them gave 1.60x and 2.03x.
 
 This package suits the idea well, so don't expect the same everywhere. GCC, Gentoo's default compiler, hasn't been measured, and neither have other packages ([#10](https://github.com/implicitF/hemod/issues/10)).
 

@@ -17,7 +17,8 @@ Every build's objects are compared with the first no-PCH build, after removing
 debug info. Any difference is listed and makes the script exit with status 1.
 
 Limits: Ninja + CMake packages with one build directory, where every C++
-compile has the same flags.
+compile has the same flags. It times the compile, not src_install, and doesn't
+look for macros set by project headers.
 """
 import argparse, collections, getpass, grp, hashlib, json, os, re, resource
 import shutil, signal, statistics, subprocess, sys, tempfile, threading, time
@@ -74,7 +75,7 @@ class Bench:
             sys.exit(f"unexpected compile rule: {rule}")
         self.flags = " ".join((defines, includes, extra[1].replace("$$", "$").strip(), flags))
         self.header = f"{self.work}/umbrella.h"
-        names = self.headers()
+        names = [h for h in self.headers() if not self.pulls_in(h, a.without)]
         with open(self.header, "w") as f:
             f.write("#pragma once\n" + "".join(f"#include <{h}>\n" for h in names))
         self.skipped = sum(bool(GENERATED.search(m[1])) for m in self.edges)
@@ -99,6 +100,16 @@ class Bench:
                 sys.exit(f"{src} has #{first[1]} before its first #include; it must not use the PCH")
             count.update(set(SYSTEM_HEADER.findall(text)))
         return sorted(h for h, n in count.items() if n >= self.a.min_uses and h not in SIDE_EFFECTS)
+
+    def pulls_in(self, header, unwanted):
+        """Does including this header also read a file called `unwanted`? (safety rule 4)"""
+        if not unwanted:
+            return False
+        r = subprocess.run(f"clang++ {self.flags} -M -x c++ -", shell=True, env=self.env, text=True,
+                           input=f"#include <{header}>\n", capture_output=True)
+        if r.returncode:
+            sys.exit(r.stderr[-1000:])
+        return any(os.path.basename(f) == unwanted for f in r.stdout.split())
 
     def pch_command(self):
         return f"clang++ {self.flags} -fpch-instantiate-templates -c -x c++-header {self.header} -o {self.pch}"
@@ -190,6 +201,7 @@ def main():
     p.add_argument("--runs", type=int, default=3)
     p.add_argument("--jobs", type=int, default=os.cpu_count())
     p.add_argument("--min-uses", type=int, default=3)
+    p.add_argument("--without", metavar="FILE", help="leave out headers that pull in this file, e.g. qdebug.h")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))   # so the cleanup below runs
     b = Bench(p.parse_args())
     try:
