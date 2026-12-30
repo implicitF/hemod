@@ -15,6 +15,7 @@
 #
 # -p also runs the planner that often on its own, and shows how long each of its steps
 # takes, and what it needs itself compared with Clang. With -o, into RESULTS.planner.tsv.
+# With -v "" it only does that, right after the configure phase and without a record.
 #
 # The time starts before hemod's hook for pre_src_compile and stops after src_install,
 # so everything hemod adds to a build counts. The first round doesn't count, because it
@@ -44,7 +45,7 @@ memory_end() { mem=-; [[ ! $LIMITED ]] || { kill "$watcher"; wait "$watcher"; me
 sed -i "\$i pre_src_compile() { date +%s%N > '$W/start'; }; post_src_install() { date +%s%N > '$W/end'; }" "$C/etc/portage/bashrc"
 B=$W/tmp/portage/$CAT/$PF
 fail() { tail -20 "$W/log"; echo "$CAT/$PF: $1"; exit 1; }
-for v in $variants; do # configure each once, then go back to that state for every round
+for v in ${variants:-hemod}; do # configure each once, then go back to that state for every round
 	with "$v" clean configure > "$W/log" 2>&1 || fail "$v: configure failed"
 	mv "$B" "$W/$v"
 done
@@ -73,8 +74,10 @@ declare -A failed; for ((i = 0; i <= ROUNDS; i++)); do
 	done
 done
 median() { sort -n "$1" | awk '{ a[NR] = $1 } END { print (NR % 2 ? a[(NR + 1) / 2] : (a[NR / 2] + a[NR / 2 + 1]) / 2) }'; }
-echo "$CAT/$PF at -j$JOBS, $ROUNDS rounds, load before the last build: $load"
-base=$(median "$W/${variants%% *}.ms")
+if [[ $variants ]]; then
+	echo "$CAT/$PF at -j$JOBS, $ROUNDS rounds, load before the last build: $load"
+	base=$(median "$W/${variants%% *}.ms")
+else echo "$CAT/$PF at -j$JOBS, only the planner"; fi
 for v in $variants; do
 	m=$(median "$W/$v.ms"); x=$(awk "BEGIN { printf \"%.2f\", $base / $m }")
 	mem=$(sort -n "$W/$v.mem" | tail -1)
