@@ -238,6 +238,7 @@ for d in x y; do build multi/$d; done; for d in x y; do echo "build-dir $W/multi
 multi() { rm -rf "$SHM/multi"; mkdir "$SHM/multi"; "$PLAN" --dir "$SHM/multi" --headers "$W/multi/headers" --work "$W/multi" --build-dir "$W/multi/x/b" --build-dir "$W/multi/y/b" "$@" > multi/log; echo "$? $(ls "$SHM"/multi/*.pch 2>/dev/null | wc -l) $(grep -c stale multi/log)"; }
 is "a record of two PCHs, made with one job" "$(multi -j 1 --deps "$W/deps.multi" --write-record "$W/rec.multi") $(grep -c '^pch ' rec.multi)" "0 2 0 2"
 is "... with two jobs both are used, with one job one, and it isn't stale" "$(multi -j 2 --record "$W/rec.multi"), $(multi -j 1 --record "$W/rec.multi")" "0 2 0, 0 1 0"
+is "... --pchs sets the number instead, and 0 means as many as jobs" "$(multi -j 1 --pchs 2 --record "$W/rec.multi"), $(multi -j 2 --pchs 1 --record "$W/rec.multi"), $(multi -j 1 --pchs 0 --record "$W/rec.multi")" "0 2 0, 0 1 0, 0 1 0"
 is "... but without the second directory, it is" "$("$PLAN" --dir "$SHM/multi" --headers "$W/multi/headers" --work "$W/multi" --build-dir "$W/multi/x/b" -j 2 --record "$W/rec.multi" | grep -c 'stale: no PCH any more for ')" 1
 printf '#!/bin/bash\n[[ ! ${CCACHE_NODISABLE+set} && $CCACHE_DISABLE == 1 ]] || echo "$*" >> %s/cached\nexec clang++ "$@"\n' "$W" > nocache; chmod +x nocache
 rm -rf "$SHM/locked"; HEMOD_REAL_CXX=$W/nocache CCACHE_NODISABLE=1 plan locked --record "$W/rec"; is "the planner's own compiles never go to ccache" "$(planned locked | wc -w) $(cat cached 2>/dev/null)" "5 "
