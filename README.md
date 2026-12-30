@@ -14,7 +14,7 @@ Many C++ packages re-read the same Qt and standard library headers in every file
 - **Done:** Milestone 1, the compiler wrapper and the Portage hooks.
 - **Done:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones. They are off by default, and only packages in an [allowlist](portage/hemod.allow) get them.
 - **Done:** Milestone 3, strict records. If anything has changed since a package was compared, it builds without precompiled headers.
-- **Done:** Milestone 4, 271 packages looked at, 135 compared, 51 timed, and tests in a virtual machine.
+- **Done:** Milestone 4, 271 packages looked at, 135 compared, 52 timed, and tests in a virtual machine.
 - **Next:** benchmarks on real computers with 4 to 8 threads, and then Milestone 5, a port of the planner to Rust.
 
 ## Results so far
@@ -35,17 +35,17 @@ Compile and install phases together, including everything `hemod` adds, with Cla
 
 This is a fast processor with fewer jobs, not an old laptop. Slower cores, less cache and less memory can move these numbers either way, so measuring on real ones comes next.
 
-**With 32 jobs**, the baseline that every change is checked against, `hemod` has it hardest. Preparing the headers takes one to three seconds however many cores there are, and small packages are built by then. Of 51 packages that were timed and come out identical, 16 get at least 5% faster, most of them with 65 or more files that share a header. `kimageannotator` is the best with 1.66x. 21 get at least 5% slower.
+**With 32 jobs**, the baseline that every change is checked against, `hemod` has it hardest. Preparing the headers usually takes one to three seconds, however many cores there are, and small packages are built by then. Of 51 packages that were timed and come out identical, 16 get at least 5% faster, most of them with 65 or more files that share a header. `kimageannotator` is the best with 1.66x. 21 get at least 5% slower.
 
 Half of the 271 packages that were looked at get no precompiled header at all, with any number of jobs, among them LLVM, Mesa and OpenCV.
 
-**It changes a few programs.** 135 packages were built with and without precompiled headers. 121 came out byte-identical. In `gwenview`, `kio`, `digikam` and `taglib`, a library changes, and ten more are left alone for other reasons. That is why nothing is turned on without a comparison.
+**It changes a few programs.** Of the 135 packages that would get precompiled headers, 121 came out byte-identical with and without them. In `gwenview`, `kio`, `digikam` and `taglib`, a library changes, and ten more are left alone for other reasons. One of those, `hugin`, doesn't build with Clang at all. That is why nothing is turned on without a comparison.
 
 [docs/PACKAGES.md](docs/PACKAGES.md) has the result for every package. Earlier versions of this page gave 1.61x and 1.46x for `kwidgetsaddons` and `solid`. Those were measured with a mistake in the benchmark that made `hemod` look slightly better.
 
 ## How it works
 
-1. **When the compile phase starts,** the planner `hemod-plan` reads the package's list of compiles from Ninja, finds the system headers its files share, checks that everything is as in the package's record, and builds a precompiled header for each group of files with the same flags. That takes one to three seconds, next to the first build steps.
+1. **When the compile phase starts,** the planner `hemod-plan` reads the package's list of compiles from Ninja, finds the system headers its files share, checks that everything is as in the package's record, and builds a precompiled header for each group of files with the same flags. That usually takes one to three seconds, and longer in very large packages, next to the first build steps.
 2. **During it,** the compiler wrapper `hemocc++` looks up each file and adds the matching precompiled header. Anything else goes to the real compiler unchanged. If a compile fails with the header, it is repeated without it.
 3. **Afterwards,** everything is deleted. Nothing runs in the background.
 

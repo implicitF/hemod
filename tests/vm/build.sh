@@ -38,9 +38,10 @@ P
 	# The system is only merged again if something that it comes from has changed.
 	# stat and find may fail: a package has only one of the two names, and some files are private.
 	{ while IFS= read -r p; do c=${p#=}; echo "package $c"; stat -c '%n %Y %s' "$pkgdir/${c%/*}"/*/"${c#*/}"-[0-9]*.gpkg.tar "$pkgdir/$c".* 2>/dev/null || :; done < "$D/packages.use"
+	  echo "profile $(readlink -f /etc/portage/make.profile)"
 	  find -L /etc/portage -type f -not -path '*/gnupg/*' -exec sha256sum {} + 2>/dev/null | sort -k2 || :
 	  for r in $(portageq get_repos /); do echo "repository $r"; find -L "$(portageq get_repo_path / "$r")" -name .git -prune -o -type f -printf '%p %T@ %s\n' 2>/dev/null | sort || :; done; echo end; } > "$D/state"
-	[[ $(tail -1 "$D/state") == end ]] && grep -q ' /etc/portage/make.conf$' "$D/state" || { echo "$D/state isn't complete"; exit 1; }
+	[[ $(tail -1 "$D/state") == end ]] && grep -q ' /etc/portage/make.conf' "$D/state" || { echo "$D/state isn't complete"; exit 1; }
 	exec unshare --map-root-user --map-auto -m -p -f --kill-child --mount-proc "$(readlink -f "$0")" --inside "$D"
 fi
 D=$2 R=$2/root

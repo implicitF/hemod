@@ -24,7 +24,7 @@
 
 | | Used for | What it shows |
 |---|---|---|
-| **32 jobs** on a Ryzen 9 9950X3D | Development, comparisons, and a fast baseline that every change is checked against | The hardest case. Preparing a PCH takes one to three seconds however many cores there are, so small packages lose and only large ones with about 80 or more suitable files win clearly. |
+| **32 jobs** on a Ryzen 9 9950X3D | Development, comparisons, and a fast baseline that every change is checked against | The hardest case. Preparing the PCHs usually takes one to three seconds, however many cores there are, so small packages lose and only large ones with about 80 or more suitable files win clearly. |
 | **8 jobs** on the same computer | A first hint for the target | Five of the seven packages measured get faster, by 1.09x to 1.95x. `karchive` and `kcodecs` still lose. |
 | **Real computers with 4 to 8 threads** | The numbers that count | Not measured yet. That is the first task of Milestone 5. |
 
@@ -315,7 +315,7 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 
 * **What was done**, with the scripts in [`bench/m4`](../bench/m4) and the raw results next to them:
   1. **Survey (`survey.sh`):** all 274 installed packages with C++ code that build with CMake or Meson were configured and planned. 271 have a plan. `cmake` and `numpy` don't use Ninja, and the newest Clang didn't configure in the scratch directory.
-  2. **Comparison (`compare-all.sh`):** every package that would get a PCH was built with and without it.
+  2. **Comparison (`compare-all.sh`):** every package that would get a PCH was built with and without it, except `hugin`, which doesn't build with Clang.
   3. **Benchmarks (`bench.sh`):** compile and install phases together, one build at a time, on an otherwise idle desktop.
   4. **Virtual machine (`tests/vm.sh`):** a Gentoo system with `hemod` installed and enabled the way the README says.
 * **Exit Criteria:** a tested list of packages that build faster with no differences in stripped objects, and a list of packages to leave alone.
@@ -332,9 +332,9 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 | 1,973 | 52 | a project header sets a macro that the PCH's headers use |
 | 1,813 | 81 | set a macro before their last system include |
 
-Relaxing the first two was tried and gains almost nothing, because most of those sources then fail another rule.
+Relaxing the first two was tried and gains almost nothing, because most of those sources then fail another rule. A few packages get no PCH only because of an option that the key doesn't know ([#33](https://github.com/implicitF/hemod/issues/33)).
 
-**Where it pays off:** on this processor, only in packages where many compiles share a PCH. At 32 jobs, all ten identical packages with 80 or more of them are faster, by 1.36x in the middle, from 1.04x to 1.66x. With 40 to 79 it is about even, and with fewer most get slower, down to 0.65x for `kcodecs`. Planning and building the PCHs takes one to three seconds, and compiles that could use one wait for it. The allowlist therefore matters for speed too: only enable what was measured. A rule in the planner that skips small packages could help ([#26](https://github.com/implicitF/hemod/issues/26)).
+**Where it pays off:** on this processor, only in packages where many compiles share a PCH. At 32 jobs, all ten identical packages with 80 or more of them are faster, by 1.36x in the middle, from 1.04x to 1.66x. With 40 to 79 it is about even, and with fewer most get slower, down to 0.65x for `kcodecs`. Planning and building the PCHs usually takes one to three seconds, up to ten in `digikam`, and compiles that could use one wait for it. The allowlist therefore matters for speed too: only enable what was measured. A rule in the planner that skips small packages could help ([#26](https://github.com/implicitF/hemod/issues/26)).
 
 **The cases from [#10](https://github.com/implicitF/hemod/issues/10)**, median of 2 to 5 rounds:
 
@@ -363,7 +363,9 @@ Relaxing the first two was tried and gains almost nothing, because most of those
 
 **What the comparison found:** of the packages it refused, `gwenview`, `kio`, `digikam` and `taglib` install a library that differs. All four are cases of rule 4: a source sees a declaration that it didn't include. In the first three it is a class that the source only declares, such as `class QUrl;`, about which Qt then stores more. No rule in the planner would have caught them, so comparing each package stays necessary ([#2](https://github.com/implicitF/hemod/issues/2)). One case was a mistake in the planner and is fixed: `baloo` got Qt's version tag from the PCH, because three sources only include `<QtTypes>` ([#30](https://github.com/implicitF/hemod/issues/30)).
 
-**In the virtual machine**, all 35 checks pass: three packages at once with records made there, `/dev/shm` with too little room and completely full, builds stopped with SIGTERM and SIGKILL, a changed system header, and `hemod` removed while it was enabled. The installed files were the same each time. A record from another system was refused, as intended.
+**In the virtual machine**, all 36 checks pass: three packages at once with records made there, `/dev/shm` with too little room and completely full, builds stopped with SIGTERM and SIGKILL, a changed system header, and `hemod` removed while it was enabled. The installed files were the same each time. A record from another system was refused, as intended.
+
+**One failure without an explanation:** in one of about 80 runs of `tests/portage-root.sh`, the cleanup left its directories in `/dev/shm`. The next build with `hemod` removes such a directory ([#32](https://github.com/implicitF/hemod/issues/32)).
 
 **Not tested yet:** a hardened profile, other versions of Clang, a real installed system over a longer time, and packages that this system doesn't have.
 
@@ -383,7 +385,7 @@ Relaxing the first two was tried and gains almost nothing, because most of those
 These were measured next to other work, so the times are rough. A port to Rust can only shrink the third column. That helps large packages. For the others, the time goes into Clang, and only fewer or smaller PCHs would change it.
 
 * **Tasks:**
-  1. **Measure on target hardware first**, on a real laptop or with the 9950X3D limited to it: 4 or 8 threads on 2 or 4 cores that share them, and 8 GB of memory. `-j8` alone isn't enough. Use the packages in [PACKAGES.md](PACKAGES.md), and record time and memory of the planner and of Clang separately.
+  1. **Measure on target hardware first** ([#31](https://github.com/implicitF/hemod/issues/31)), on a real laptop or with the 9950X3D limited to it: 4 or 8 threads on 2 or 4 cores that share them, and 8 GB of memory. `-j8` alone isn't enough. Use the packages in [PACKAGES.md](PACKAGES.md), and record time and memory of the planner and of Clang separately.
   2. **Count the comparison.** It takes at least two builds, so for a single computer `hemod` only pays off if the same version is built several times: about four for `kwidgetsaddons` with 8 jobs. Find out whether a fast computer can make the records for a slow one with the same packages and flags. So far they only fit the system they were made on.
   3. **Check the limits for few jobs.** The planner builds at most one PCH per job. With 8 jobs instead of 32, `digikam` gets 482 compiles with a PCH instead of 1,046.
   4. Decide from those results which small packages to skip ([#26](https://github.com/implicitF/hemod/issues/26)), and what the port should improve.

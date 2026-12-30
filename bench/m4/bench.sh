@@ -35,7 +35,7 @@ for v in $variants; do # configure each once, then go back to that state for eve
 	with "$v" clean configure > "$W/log" 2>&1 || fail "$v: configure failed"
 	mv "$B" "$W/$v"
 done
-for ((i = 0; i <= ROUNDS; i++)); do
+failed=0; for ((i = 0; i <= ROUNDS; i++)); do
 	for v in $variants; do
 		rm -rf "$B"; cp -a "$W/$v" "$B"; rm -f "$W/end" "$W/plan"
 		if [[ $i$v == 0hemod ]]; then # needs a record, made from the first build with Clang alone
@@ -49,7 +49,7 @@ for ((i = 0; i <= ROUNDS; i++)); do
 			cp "$B/temp/hemod-plan.log" "$W/plan" || fail "hemod: its planner didn't run"
 			cp "$W/plan" "$W/last-plan"; ! grep '^  stale: ' "$W/plan" || fail "hemod: its record is stale"
 			[[ $(< "$W/plan") == [1-9]* ]] || fail "hemod: no compile got a PCH"
-			failed=$(cat "$B/temp/hemod-failed.log" 2>/dev/null | wc -l)
+			failed=$((failed + $(cat "$B/temp/hemod-failed.log" 2>/dev/null | wc -l))) # in all rounds
 		else
 			! hemod_ran "$W/log" || fail "$v: hemod was on"
 		fi

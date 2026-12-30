@@ -59,7 +59,7 @@ out += [
     "# Compared packages", "",
     "Made by [`bench/m4/table.py`](../bench/m4/table.py) from the results in [`bench/m4/results`](../bench/m4/results). See Milestone 4 in [PLAN.md](PLAN.md) for what they mean.", "",
     f"{len(ok)} installed packages with C++ code that build with CMake or Meson were looked at. {len(ok) - len(none)} of them would get precompiled headers, for {planned:,} of all {total:,} compiles. "
-    f"Each of those was built with and without them: in {len(passed)}, every file is identical and no function calls anything else.", "",
+    f"Those were built with and without them: in {len(passed)}, every file is identical and no function calls anything else. The rest are listed under \"Leave these alone\".", "",
     "**A line here doesn't turn anything on, and doesn't replace a comparison on your own system.** The results hold for exactly these versions, built with Clang 23.1.6 and `-O2 -march=znver5` on one computer.", "",
     "## Identical and faster", "",
     f"Compile and install phases together, with everything `hemod` adds, at 32 jobs on a Ryzen 9 9950X3D. Median of {min(rounds)} to {max(rounds)} rounds, one build at a time.", ""]

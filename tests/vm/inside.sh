@@ -20,7 +20,8 @@ unset CC CXX
 U=/tmp/hemod-used; mkdir -m 1777 $U
 cat > /usr/local/bin/clang++-noted <<'C'
 #!/bin/bash
-clang++ "$@" || exit # hemocc++ repeats it without the PCH
+# If it fails, hemocc++ repeats it without the PCH, but not if a signal ended it.
+clang++ "$@" || { rc=$?; ((rc <= 128)) || kill -$((rc - 128)) $$; exit $rc; }
 [[ " $* " != *" -include-pch "* || " $* " == *".empty.cpp "* ]] || echo "$PWD" >> /tmp/hemod-used/$UID
 C
 chmod 755 /usr/local/bin/clang++-noted

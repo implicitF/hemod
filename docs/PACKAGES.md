@@ -2,7 +2,7 @@
 
 Made by [`bench/m4/table.py`](../bench/m4/table.py) from the results in [`bench/m4/results`](../bench/m4/results). See Milestone 4 in [PLAN.md](PLAN.md) for what they mean.
 
-271 installed packages with C++ code that build with CMake or Meson were looked at. 135 of them would get precompiled headers, for 5,217 of all 45,889 compiles. Each of those was built with and without them: in 121, every file is identical and no function calls anything else.
+271 installed packages with C++ code that build with CMake or Meson were looked at. 135 of them would get precompiled headers, for 5,217 of all 45,889 compiles. Those were built with and without them: in 121, every file is identical and no function calls anything else. The rest are listed under "Leave these alone".
 
 **A line here doesn't turn anything on, and doesn't replace a comparison on your own system.** The results hold for exactly these versions, built with Clang 23.1.6 and `-O2 -march=znver5` on one computer.
 
