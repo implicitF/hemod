@@ -13,8 +13,8 @@ test "the probe" {
 test "reading Clang's list of headers" {
     let t = Tree.parse(". /i/a\n.. /i/b\n... /i/c\n.. /i/d\n. /i/x/../e\nwarning: . no\n.. /i/b\n....... /i/too-deep\n")
     assert t.top.len() == 2 && t.paths[t.top[1]] == "/i/e"
-    assert t.closure(t.top[0]).len() == 4
-    assert t.closure(t.top[1]).len() == 3 // b, and c through the first time b was seen
+    assert t.closure([t.top[0]]).len() == 4
+    assert t.closure([t.top[1]]).len() == 3 // b, and c through the first time b was seen
 }
 
 test "which headers may be in a PCH" {
@@ -27,6 +27,11 @@ test "which headers may be in a PCH" {
     assert chosen(["a", "b"], ". /i/a\n.. /i/iostream\n. /i/b\n") == "b"
     // qdebug.h was first seen under a, and b includes it too.
     assert chosen(["a", "b", "c"], ". /i/a\n.. /i/h\n... /i/qdebug.h\n. /i/b\n.. /i/h\n. /i/c\n") == "c"
+}
+
+test "the source that tests a PCH" {
+    assert empty_source(choose(["a"], Tree.parse(". /i/a\n"), work())) == "int hemod_counter = __COUNTER__;\n"
+    assert empty_source(choose(["a"], Tree.parse(". /i/a\n.. /i/qversiontagging.h\n"), work())) == "#include \"/i/qversiontagging.h\"\nint hemod_counter = __COUNTER__;\n"
 }
 
 test "which sources gain from it" {

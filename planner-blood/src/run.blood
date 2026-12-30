@@ -7,6 +7,7 @@ pub struct Req {
     cwd: str,
     set_env: Vec<(str, str)> = [],
     stdin: Vec<u8> = [],
+    limit_ns: u64 = LIMIT_NS,
 }
 
 pub struct Res { exit: std.sys.Exit, out: Vec<u8>, err: Vec<u8> }
@@ -33,7 +34,7 @@ fn command_of(req: Req) -> std.sys.Command needs { std.sys.Env } {
     let cmd = std.sys.command(if req.argv.is_empty() { "" } else { req.argv[0] })
     for i in 1..req.argv.len() { std.sys.arg(mut cmd, req.argv[i].clone()) }
     std.sys.in_dir(mut cmd, req.cwd.clone())
-    std.sys.timeout(mut cmd, LIMIT_NS)
+    std.sys.timeout(mut cmd, req.limit_ns)
     // Command.env replaces the whole environment, so start from ours.
     let env: Vec<str> = []
     for kv in std.sys.Env.vars() {

@@ -158,6 +158,7 @@ index a.cpp needs.cpp; $H -c a.cpp -o plain.o; HEMOD_DIR=d $H -c a.cpp -o a.o
 is "a listed compile uses the PCH, and gives the same object" "$(uses) $(cmp plain.o a.o && echo same)" "1 same"
 index a.cpp needs.cpp; HEMOD_DIR=d $H -c needs.cpp -o n.o; is "the PCH is really read" "$? $(uses)" "0 1"
 index a.cp aa.cpp; HEMOD_DIR=d $H -c a.cpp -o a.o; is "a source that isn't listed doesn't" "$(uses)" 0
+index a.cpp; cp a.cpp a.cp; HEMOD_DIR=d $H -c a.cp -o a.o; is "a source whose name is the start of a listed one doesn't" "$(uses)" 0
 index a.cpp; HEMOD_DIR=d $H -DX -c a.cpp -o a.o; is "other flags don't" "$(uses)" 0
 index a.cpp; HEMOD_DIR=d $H -E a.cpp > /dev/null; is "other modes don't" "$(uses)" 0
 index a.cpp; sed -i 1s/1/2/ d/index; HEMOD_DIR=d $H -c a.cpp -o a.o; is "an index of another version doesn't" "$(uses)" 0

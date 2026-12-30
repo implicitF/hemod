@@ -11,7 +11,7 @@ unset HEMOD_DIR HEMOD_REAL_CC HEMOD_REAL_CXX; export CCACHE_DISABLE=1
 # A compiler that notes which sources got a PCH.
 mkdir log; cat > cxx <<C
 #!/bin/bash
-for a; do [[ \$a == *.cpp ]] && f=\${a##*/}; [[ \$a == -include-pch ]] && p=1; done
+for a; do [[ \$a == *.cpp && \$a != *.empty.cpp ]] && f=\${a##*/}; [[ \$a == -include-pch ]] && p=1; done
 [[ -z \$p || -z \$f ]] || touch "$W/log/\$f"
 exec clang++ "\$@"
 C
@@ -27,7 +27,7 @@ project() {
 # plan DIR [OPTIONS]: plan it into $SHM/DIR
 plan() { local d=$1; shift; mkdir -p "$SHM/$d" "$W/$d/headers"; "$PLAN" --dir "$SHM/$d" --headers "$W/$d/headers" --work "$W/$d" --build-dir "$W/$d/b" -j 8 "$@" > "$W/$d/plan.log" 2>&1; }
 planned() { [[ -e $SHM/$1/index ]] && tail -n +2 "$SHM/$1/index" | cut -f2 | xargs -n1 basename | sort | tr '\n' ' '; }
-sums() { (cd "$1/b" && sha256sum *.o); }
+sums() { (cd "$1/b" && sha256sum $(ls *.o | grep -vx timed.o)); }
 clean() { rm -f "$1"/b/*.o "$1"/b/.ninja_* "$1/gen.h" "$1/untold.h"; }
 build() { ninja -C "$1/b" -k 0 > "$1/log" 2>&1; }
 
@@ -46,11 +46,19 @@ printf '#define H "sets.h"\n#include H\n#include <vector>\n%s\n' "$body" > compu
 # These would see names that they don't include.
 printf '#ifdef NEVER\n#include <vector>\n#endif\n#if __has_include(<vector>) && defined _GLIBCXX_VECTOR\nint seen;\n#endif\nint none;\n' > unrelated.cpp
 printf 'namespace n {\n#include <stddef.h>\n}\nn::size_t braces;\n' > braces.cpp
+printf '#pragma clang optimize off\n#include <vector>\n#include <string>\nvoid f(std::vector<int> &v) { v.push_back(1); }\n' > pragma.cpp
+printf '#ifdef A\n#else\n#include "deep.h"\n#endif\n#include <vector>\n%s\n' "$body" > hidden.cpp; echo '#include "sets.h"' > deep.h
+printf '#include <vector>\n#ifdef _GLIBCXX_MAP\nint has_map;\n#endif\n%s\n' "$body" > tests.cpp
+mkdir -p inc third; echo '#define _GLIBCXX_ASSERTIONS 1' > inc/opts.h; echo > third/opts.h # Clang takes the first one, whatever the order of the options
+printf '#include <opts.h>\n#include <vector>\n%s\n' "$body" > order.cpp
+printf '%%:define _GLIBCXX_ASSERTIONS 1\n#include <vector>\n%s\n' "$body" > digraph.cpp
+printf '#include <vector>\nconst char *built() { return __TIME__; }\n%s\n' "$body" > timed.cpp
 printf '#include <vector>\n#include <iostream>\n%s\n' "$body" > stream.cpp; for i in 1 2 3; do cp stream.cpp stream$i.cpp; done
 cd .. || exit 1
-traps="macro config header generated untold computed unrelated braces"
-project one "-O2" one/{a,b,c,d,e}.cpp $(for t in $traps; do echo one/$t.cpp; done) one/stream{,1,2,3}.cpp
+traps="macro config header generated untold computed unrelated braces pragma hidden tests order digraph"
+project one "-O2 -isystem ../third -I../inc" one/{a,b,c,d,e}.cpp $(for t in $traps; do echo one/$t.cpp; done) one/stream{,1,2,3}.cpp
 sed -i 's#\.\./one/#../#; s#^build one/#build #' one/b/build.ninja
+sed -i "s#^rule gen#build timed.o: cxx ../timed.cpp || ../gen.h\n&#" one/b/build.ninja # not a trap: only ccache would give another object
 build one; is "without a plan: no PCH is used" "$(ls log | wc -l)" 0; sums one > ref; no "the traps matter: these objects would differ" cmp -s one/b/macro.o one/b/a.o
 clean one; yes "the plan succeeds" plan one
 is "only safe sources are in the index" "$(planned one)" "a.cpp b.cpp c.cpp d.cpp e.cpp stream.cpp stream1.cpp stream2.cpp stream3.cpp "
@@ -88,7 +96,7 @@ is "no build directory, or no ninja: an error, no crash" "$(tr '\n' ' ' < tools/
 
 echo "compile errors"
 copy err; echo 'int broken = "text";' >> err/a.cpp; plan err; HEMOD_DIR=$SHM/err build err
-is "an error in the source is shown once, and the rest is built" "$(grep -c 'error: cannot init' err/log) $(ls err/b/*.o | wc -l)" "1 16"
+is "an error in the source is shown once, and the rest is built" "$(grep -c 'error: cannot init' err/log) $(ls err/b/*.o | wc -l)" "1 22"
 printf '#warning look\n' >> err/b.cpp; rm -f log/*; HEMOD_DIR=$SHM/err build err; has "warnings are shown" "$(cat err/log)" "warning: look"; yes "... with the PCH" test -e log/b.cpp
 
 echo "the build doesn't wait longer than it has to"
@@ -113,6 +121,24 @@ for size in 4k 2m 16m; do
 	is "$size: $what" "$(unshare --map-root-user -m bash full.sh $size | tr '\n' ' ')$(ls log | wc -l)" "$want"; yes "$size: same objects" same full
 	[[ $size == 16m ]] || has "$size: says why" "$(cat full/plan.log)" "No space left on device"
 done
+
+echo "headers that add code to every file"
+mkdir -p adds sys; printf '#pragma once\nint start();\ntemplate <class T> struct Auto { static int id; };\ntemplate <class T> int Auto<T>::id = start();\ntemplate struct Auto<int>;\n' > sys/adds.h
+printf '#pragma once\n#include <vector>\nconstexpr int counted = __COUNTER__;\n' > sys/counts.h
+for h in adds counts; do
+	mkdir -p $h; for f in a b c d; do printf '#include <%s.h>\n#include <vector>\n#include <string>\n%s\n' $h "$body" > $h/$f.cpp; done
+	printf '#include <vector>\nint n() { return __COUNTER__; }\n%s\n' "$body" > $h/plain.cpp
+	project $h "-O2 -isystem $W/sys" $h/{a,b,c,d,plain}.cpp; sed -i "s#\.\./$h/#../#; s#^build $h/#build #" $h/b/build.ninja
+	build $h; sums $h > ref.$h; clean $h; plan $h; HEMOD_DIR=$SHM/$h build $h
+	is "<$h.h>: no PCH, and the same objects" "$(planned $h)$(grep -c 'add something to every object' $h/plan.log) $(sums $h | diff ref.$h - | wc -l)" "1 0"
+done
+is "the test files are gone" "$(ls adds/headers | grep -c empty)" 0
+
+echo "what the planner's programs see"
+mkdir stub; printf '#!/bin/bash\necho "ninja [$HEMOD_DIR]" >> "%s/env"\nexec %s "$@"\n' "$W" "$(type -P ninja)" > stub/ninja
+printf '#!/bin/bash\necho "clang [$HEMOD_DIR] $CCACHE_DISABLE" >> "%s/env"\nexec clang++ "$@"\n' "$W" > stub/cxx; chmod +x stub/*; copy env1
+( unset CCACHE_DISABLE; PATH=$W/stub:$PATH HEMOD_REAL_CXX=$W/stub/cxx HEMOD_DIR=/nonexistent plan env1 )
+is "no HEMOD_DIR, and no ccache for the PCH" "$(sort -u env | tr '\n' ' ')" "clang [] 1 ninja [] "
 
 echo "debug info"
 copy debug; sed -i "s/ -O2 / -O2 -g /" debug/b/build.ninja; plan debug

@@ -29,8 +29,14 @@ echo "$CAT/$PF: $(grep -c '\.o$' "$W/hemod.sums") objects, $(grep -c ' image/' "
 [[ ! -s $W/plan ]] || { cut -c1-300 "$W/plan"; no "no compile had to be repeated" test -s "$W/failed"; }
 yes "built objects" test "$(grep -c '\.o$' "$W/hemod.sums")" -gt 0
 yes "only the second build used hemocc++" test "$(cat "$W/clang.uses")" = 0 -a "$(cat "$W/hemod.uses")" -gt 0
-d=$(diff "$W/clang.sums" "$W/hemod.sums" | grep '^[<>]' | awk '{print $3}' | sort -u)
-is "every file is identical" "$(head -20 <<<"$d")" ""
+differ() { diff "$W/clang.sums" "$W/$1.sums" | grep '^[<>]' | awk '{print $3}' | sort -u; }
+d=$(differ hemod)
+if [[ $d ]]; then # some files hold the time they were built, so see what differs without hemod too
+	cp "$W/clang.sums" "$W/first.sums"; build clang; cp "$W/clang.sums" "$W/again.sums"; mv "$W/first.sums" "$W/clang.sums"
+	again=$(differ again); echo "  different in two builds with Clang alone: $(tr '\n' ' ' <<<"$again")"
+	d=$(comm -23 <(echo "$d") <(echo "$again"))
+fi
+is "every file is identical${again:+, apart from those}" "$(head -20 <<<"$d")" ""
 is "nothing is compiled again while installing" "$(sed '1,/^>>> Install/d' "$W/hemod.log" | grep -c "hemocc.* -c ")" 0
 is "nothing left in /dev/shm" "$(ls "$SHM/")" ""
 finish

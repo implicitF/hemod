@@ -59,6 +59,8 @@ fn rules() -> Vec<Rule> {
         Rule { has: "-E -P", out: "\n" },
         Rule { has: "touch -d @1 -- /t/headers/K1.h" },
         Rule { has: "-fno-pch-timestamp", writes: PCH_SIZE },
+        Rule { has: "-include-pch /shm/hemod-1/K1.pch -c /t/headers/K1.empty.cpp", writes: 90 },
+        Rule { has: "-c /t/headers/K1.empty.cpp", writes: 90 },
     ]
 }
 
@@ -98,7 +100,7 @@ test "a whole plan" {
         assert std.sys.Fs.list("/t/headers")?.len() == 1
         let calls = Log.calls()
         assert calls[0] == "/w/b: ninja -t compdb"
-        assert calls[calls.len() - 1] == "/w/b: /bin/hemocc++ -O2 -I/w/src -Xclang -fno-pch-timestamp -c -x c++-header /t/headers/K1.h -o /shm/hemod-1/K1.pch"
+        assert calls[calls.len() - 3] == "/w/b: /bin/hemocc++ -O2 -I/w/src -Xclang -fno-pch-timestamp -c -x c++-header /t/headers/K1.h -o /shm/hemod-1/K1.pch"
         assert calls.view_of().any { c => c.starts_with("/w/b: /bin/hemocc++ -O2 -w -E -P") } // without the project's directory
     }
 }
@@ -134,6 +136,10 @@ test "every program can fail" {
         ("touch -d @1 -- /t/headers/K1.h", Rule { has: "touch", code: 1 }, "io "),
         ("-fno-pch-timestamp", Rule { has: "-fno-pch-timestamp", code: 1, writes: 10 }, "0 "), // half a PCH is removed
         ("-fno-pch-timestamp", Rule { has: "-fno-pch-timestamp" }, "0 "), // says it worked, but wrote nothing
+        ("-include-pch /shm/hemod-1/K1.pch -c /t/headers/K1.empty.cpp", Rule { has: "-include-pch", writes: 91 }, "0 "), // the PCH adds code
+        ("-include-pch /shm/hemod-1/K1.pch -c /t/headers/K1.empty.cpp", Rule { has: "-include-pch", code: 1, writes: 90 }, "0 "),
+        ("-c /t/headers/K1.empty.cpp", Rule { has: "-O2 -I/w/src -w -c", code: 1 }, "0 "),
+        ("ninja -t targets all", Rule { has: "targets", out: "../src/a.cpp: X\n" }, "5 K1.pch:3000 index:94"), // the build makes a.cpp
         ("-E -P", Rule { has: "-E -P", out: "hemod_missing \"QList\"\n" }, "0 "), // every source needs it
     ]
     for c in cases {
@@ -141,6 +147,34 @@ test "every program can fail" {
             world()?
             assert outcome()? == c.2
         }
+    }
+}
+
+test "one file can change the plan" {
+    let few = "1 too few similar compiles"
+    let cases: Vec<(str, str, str)> = [
+        ("/w/src/f.cpp", "#include <QList>\n#ifdef MAX\n#endif\n", "6 $few"), // no one sets it
+        ("/w/src/f.cpp", "#ifdef A\n#include \"clash.h\"\n#endif\n#include <QList>\n", "5 1 a project header sets a macro that the PCH's headers use, $few"),
+        ("/w/src/f.cpp", "#include <QString>\n#ifndef LIST_MAX\n#endif\n", "5 1 tests a macro that only the PCH's headers set, $few"),
+        ("/w/src/f.cpp", "#include <QList>\n#ifndef LIST_MAX\n#endif\n", "6 $few"), // it includes the header that sets it
+        ("/w/src/f.cpp", "#include <QList>\n#ifndef SHARED\n#endif\n", "6 $few"),
+        ("/w/src/f.cpp", "#include <other>\n", "5 1 shares no header with the PCH, $few"),
+        ("/i/q.h", "#define SHARED\nchar t[] = __TIME__;\n", "0 $few, 6 a project header sets a macro that the PCH's headers use"),
+    ]
+    for c in cases {
+        provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(rules()) } {
+            world()?
+            put("/i/QList", "#include \"q.h\"\n#define LIST_MAX 3\n")?
+            put("/i/q.h", "#define SHARED\n#ifdef MARK\n#endif\n")?
+            put(c.0, c.1)?
+            let r = plan(args())?
+            assert "${r.planned} ${why_text(r.why)}" == c.2
+        }
+    }
+    provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(rules()) } {
+        world()?
+        std.sys.Fs.remove("/i/q.h")? // a header that can't be read could contain anything
+        assert plan(args())?.planned == 0
     }
 }
 
@@ -168,6 +202,16 @@ test "memory is limited, and other builds count" {
         assert allowance("/shm/hemod-1") == 0
     }
     assert most_groups(16_000_000_000, 4) == 4 && most_groups(130_000_000, 32) == 2 && most_groups(16_000_000_000, 500) == 32
+}
+
+test "a PCH that is larger than expected" {
+    // Room for one typical PCH, but this one takes more than all of it.
+    provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(with_rule("-fno-pch-timestamp", Rule { has: "-fno-pch-timestamp", writes: 66_000_000 })) } {
+        world()?
+        put("/proc/meminfo", "MemTotal: 257000 kB\n")?
+        assert allowance("/shm/hemod-1") < 66_000_000
+        assert outcome()? == "0 "
+    }
 }
 
 /// Runs a plan with a fault. Whatever happens, an index must be complete and

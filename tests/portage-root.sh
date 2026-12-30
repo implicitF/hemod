@@ -71,5 +71,11 @@ for d in hemod-ofROOT00 hemod-ofBUILD0; do
 	T=$W/u HEMOD_ENABLE=yes bash -c 'register_die_hook() { :; }; ewarn() { :; }; . "$1"; hemod_cleanup' _ "$ROOT/portage/bashrc"
 done
 is "root's cleanup follows the build user's link only to that user's directory" "$(cd /dev/shm; echo hemod-of*)" "hemod-ofROOT00"
+# Root must not show the build user what only root can read, or remove other users' directories.
+echo "for root only" > "$W/secret"; chmod 600 "$W/secret"; mkdir -p "$W/v" /dev/shm/hemod-ofBUILD1/planning /dev/shm/hemod-ofOTHER0; ln -s "$W/secret" "$W/v/hemod-plan.log"; ln -s "$W/secret" /dev/shm/hemod-ofBUILD1/failed
+ln -sT /dev/shm/hemod-ofBUILD1 "$W/v/hemod"; chown -hR portage "$W/v" /dev/shm/hemod-ofBUILD1; chown nobody /dev/shm/hemod-ofOTHER0
+out=$(T=$W/v HEMOD_ENABLE=yes bash -c 'register_die_hook() { :; }; ewarn() { echo "$*"; }; einfo() { echo "$*"; }; . "$1"; hemod_cleanup; hemod_sweep' _ "$ROOT/portage/bashrc" 2>&1)
+is "root's cleanup doesn't read what the build user links to" "$out $(ls "$W/v")" " hemod-plan.log"
+is "root's sweep leaves other users' directories alone" "$(cd /dev/shm; echo hemod-of*)" "hemod-ofOTHER0"
 [[ $failed == 0 ]] || for l in "$W"/*/log; do echo "--- $l"; tail -15 "$l"; done
 finish

@@ -55,11 +55,14 @@ pub fn Tree.parse(text: str) -> Tree {
     t
 }
 
-/// A header and everything it includes.
-pub fn Tree.closure(t: Tree, id: u64) -> Vec<u64> {
+/// These headers and everything they include.
+pub fn Tree.closure(t: Tree, ids: Vec<u64>) -> Vec<u64> {
     let seen: Vec<bool> = Vec.filled<bool>(t.paths.len(), false)
-    let found: Vec<u64> = [id]
-    seen[id] = true
+    let found: Vec<u64> = []
+    for id in ids {
+        if !seen[id] { found.push(id) }
+        seen[id] = true
+    }
     let i: u64 = 0
     while i < found.len() {
         for c in t.includes[found[i]] {
@@ -73,18 +76,21 @@ pub fn Tree.closure(t: Tree, id: u64) -> Vec<u64> {
     found
 }
 
-/// Headers that change a program just by being included: `qdebug.h` changes what
-/// some templates do, and `<iostream>` can add code to every object (rules 4 and 5).
+/// Headers known to change a program just by being included: `qdebug.h` changes
+/// what some templates do, and `<iostream>` can add code to every object (rules 4
+/// and 5). The finished PCH is also tested for the second kind.
 fn has_side_effects(path: str) -> bool {
     match base(path) { "qdebug.h" | "iostream" => true, _ => false }
 }
 
 pub struct Chosen {
     pub names: Vec<str> = [],
-    /// Every file behind them.
-    pub files: Vec<str> = [],
-    /// They add a reference to Qt's version to every object.
-    pub tags_qt: bool = false,
+    /// Every file behind them, by its number in the tree.
+    pub files: Vec<u64> = [],
+    /// Every candidate that exists, by its number in the tree.
+    pub tops: Map<str, u64> = Map.new(),
+    /// Qt's header that adds a reference to Qt's version to every object, if it is one of the files.
+    pub qt_tag: str = "",
 }
 
 /// The candidates that may go in the PCH: system headers that lead to nothing
@@ -99,14 +105,15 @@ pub fn choose(names: Vec<str>, t: Tree, p: Project) -> Chosen {
         let at = next
         while at < t.top.len() && !t.paths[t.top[at]].ends_with("/$n") { at += 1 }
         if at == t.top.len() { continue }
-        let all = t.closure(t.top[at])
+        c.tops.insert(n.clone(), t.top[at])
+        let all = t.closure([t.top[at]])
         next = at + 1
         if (all.view_of().any { id => bad[id] }) { continue }
         for id in all {
             if used[id] { continue }
             used[id] = true
-            if base(t.paths[id]) == "qversiontagging.h" { c.tags_qt = true }
-            c.files.push(t.paths[id].clone())
+            if base(t.paths[id]) == "qversiontagging.h" { c.qt_tag = t.paths[id].clone() }
+            c.files.push(id)
         }
         c.names.push(n.clone())
     }
@@ -124,7 +131,7 @@ pub fn Chosen.refuses(c: Chosen, headers: Set<str>) -> Option<str> {
     let shares = c.names.view_of().any { n => headers.contains(n) }
     if !shares { return .Some("shares no header with the PCH") }
     let has_qt = headers.items_view().any { n => is_qt(n) }
-    if c.tags_qt && !has_qt { return .Some("doesn't use Qt, but the PCH does") }
+    if !c.qt_tag.is_empty() && !has_qt { return .Some("doesn't use Qt, but the PCH does") }
     .None
 }
 
@@ -132,4 +139,11 @@ pub fn umbrella(names: Vec<str>) -> str {
     let s = ""
     for n in names { s.push("#include <$n>\n") }
     s
+}
+
+/// A source that shows whether including the PCH alone changes an object. A
+/// header may add code to every file, or use up numbers of `__COUNTER__`.
+pub fn empty_source(c: Chosen) -> str {
+    let tag = if c.qt_tag.is_empty() { "" } else { "#include \"${c.qt_tag}\"\n" }
+    "${tag}int hemod_counter = __COUNTER__;\n"
 }

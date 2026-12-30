@@ -4,7 +4,8 @@ namespace hemod_plan
 fn shown(src: str) -> str {
     let out: Vec<str> = []
     for x in scan(src) {
-        let k = match x.kind { .Angled => "A", .Quoted => "Q", .Macro => "M", .Guard => "G", .Odd => "O" }
+        if x.kind == Kind.Test { continue }
+        let k = match x.kind { .Angled => "A", .Quoted => "Q", .Macro => "M", .Guard => "G", .Odd => "O", .Pragma => "P", .Test => "T" }
         out.push("$k${if x.plain { "" } else { "?" }}${if x.braced { "{" } else { "" }}:${x.name}")
     }
     std.text.join(out, " ")
@@ -59,6 +60,36 @@ test "braces" {
 
 test "what it can't follow" {
     assert shown("#include HEADER\n#include_next <a>\n#include <a\n") == "O: O: O:"
+}
+
+fn tested(src: str) -> str {
+    let out: Vec<str> = []
+    for x in scan(src) { if x.kind == Kind.Test { out.push(x.name.clone()) } }
+    std.text.join(out, " ")
+}
+
+test "names in conditions" {
+    assert tested("#ifdef A\n#elif B(1) > 2L && !defined(C_1) // D\n#else E\n#endif F\n#ifndef G\n#endif\n") == "A B defined C_1 D G"
+    assert tested("#if A \\\n  || B\n#endif\n#define X A\nif (Y) {}\n") == "A B"
+}
+
+test "pragmas" {
+    assert shown("#pragma pack(1)\n#include <a>\n") == "P: A:a"
+    assert shown("#pragma once\n#pragma GCC diagnostic push\n# pragma  omp parallel\n#include <a>\n") == "A:a"
+    assert shown("#pragma clang optimize off\n#pragma GCC visibility push(hidden)\n") == "P: P:"
+    assert shown("_Pragma(\"pack(1)\")\n#include <a>\n") == "P: A:a"
+    assert shown("_Pragma (\n\"pack(1)\")\nf(\"x\");\n") == "P:"
+}
+
+test "other ways to write #" {
+    assert shown("%:define A\n#include <a>\n") == "O: A:a"
+    assert shown("  /* */ %: include <a>\n") == "O:"
+    assert shown("int a = b %c; f(\"%:\"); x %:y\n#include <a>\n") == "A:a"
+    assert shown("??=define A\n#include <a>\n") == "O: A:a"
+}
+
+test "names that need escapes" {
+    assert shown("#include <a\\b>\n#include <a\"b>\n#include <ab>\n") == "O: O: A:ab"
 }
 
 test "looking for words" {

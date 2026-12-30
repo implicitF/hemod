@@ -31,6 +31,10 @@ unit 'hemod_setup; hemod_cleanup'; is "sweep removes unlocked directories, but n
 fresh; mkfifo "$U/shm/hemod-pipeABCD"; is "a pipe in place of a directory can't hang the sweep" "$(limit="timeout 5" unit '_hemod_ours() { return 0; }; hemod_sweep; echo done')" "done" # as if swapped after the check
 fresh; is "setup tries again if a sweep was faster than its lock" "$(unit 'mktemp() { local d=$(command mktemp "$@"); [[ -e $T/once ]] || { touch "$T/once"; rmdir "$d"; }; echo "$d"; }
 	hemod_setup; ls "$HEMOD_SHM_ROOT" | wc -l; exec {x}<"$HEMOD_DIR/."; flock -n -x $x || echo locked')" $'1\nlocked'
+fresh; is "... also if the sweep came just before the lock" "$(unit 'flock() { [[ -e $T/once || $1 != -n ]] || { touch "$T/once"; rmdir "$dir"; }; command flock "$@"; }
+	hemod_setup; ls "$HEMOD_SHM_ROOT" | wc -l; [[ -d $HEMOD_DIR/. ]] && echo there')" $'1\nthere'
+fresh; mkdir -p "$U/w/b"; touch "$U/w/b/build.ninja"; printf '#!/bin/bash\nfor i in {1..400}; do : > "$2/f$i" || exit; sleep 0.001; done\n' > "$U/plan"; chmod +x "$U/plan"
+is "cleanup waits for a planner that is writing" "$(WORKDIR=$U/w HEMOD_PLAN=$U/plan unit 'hemod_setup; until [[ -e $HEMOD_DIR/f9 ]]; do :; done; hemod_cleanup; ls "$HEMOD_SHM_ROOT" | wc -l')" 0
 fresh; mkdir "$U/t/hemod"; out=$(unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"'); is "a directory in place of the link: goes on without hemod" "$(tail -1 <<<"$out") $(ls "$U/shm" "$U/t/hemod" | grep -c hemod-........$)" "dir=[] 0"
 fresh; mkdir "$U/other"; ln -s "$U/other" "$U/t/hemod-headers"; is "a link in place of hemod-headers: goes on without hemod" "$(unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"' | tail -1) $(ls "$U/shm" | wc -l)" "dir=[] 0"
 for d in "$W/hemod-elsewher" shm/precious shm/hemod-toolongname; do # outside the root, and two wrong names

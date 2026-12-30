@@ -50,6 +50,8 @@ struct Plan {
     project: Project,
     sources: Vec<Source>,
     names: Vec<str>,
+    /// See `empty_source`.
+    empty: str = "",
 }
 
 fn clang(p: Plan, flags: Vec<str>, more: Vec<str>) -> Req {
@@ -65,17 +67,12 @@ fn key_tool(hemocc: str) -> str {
 }
 
 /// The compiles of every build directory, and everything the builds make.
+/// Not with `run_all`, which has a limit for output that huge packages can reach.
 fn find_units(a: Args, mut made: Set<str>, mut why: Map<str, u64>) -> Vec<Unit> needs { Runner } fails { std.sys.IoError } {
-    let reqs: Vec<Req> = []
-    for d in a.build_dir {
-        reqs.push(Req { argv: ["ninja", "-t", "compdb"], cwd: d.clone() })
-        reqs.push(Req { argv: ["ninja", "-t", "targets", "all"], cwd: d.clone() })
-    }
     let all: Vec<Unit> = []
-    let results = Runner.run_all(reqs, a.jobs)?
-    for i in 0..a.build_dir.len() {
-        let commands = results[i * 2]
-        let targets = results[i * 2 + 1]
+    for d in a.build_dir {
+        let commands = Runner.run(Req { argv: ["ninja", "-t", "compdb"], cwd: d.clone() })?
+        let targets = Runner.run(Req { argv: ["ninja", "-t", "targets", "all"], cwd: d.clone() })?
         if !commands.ok() || !targets.ok() {
             note(mut why, "ninja can't read a build directory", 1)
             continue
@@ -83,7 +80,7 @@ fn find_units(a: Args, mut made: Set<str>, mut why: Map<str, u64>) -> Vec<Unit> 
         try {
             let found = units(commands.out, mut why)?
             Vec.append_move(mut all, move found)
-            add_made(text_of(targets.out), a.build_dir[i], mut made)
+            add_made(text_of(targets.out), d, mut made)
         } catch {
             std.json.Bad { .. } => note(mut why, "ninja's output can't be read", 1),
         }
@@ -131,31 +128,69 @@ fn study(move g: Group, flags: Vec<str>, a: Args, real_work: str, made: Set<str>
     Plan { group: move g, flags: flags.clone(), project, sources, names }
 }
 
-/// Drops the sources for which these headers would mean something else
-/// than without a PCH: a project header sets a macro that they use.
-fn settle(mut p: Plan, c: Chosen, mut why: Map<str, u64>) needs { std.sys.Fs } {
+/// Drops the sources for which these headers would mean something else than
+/// without a PCH, or that would mean something else with these headers.
+fn settle(mut p: Plan, c: Chosen, t: Tree, mut why: Map<str, u64>) needs { std.sys.Fs } {
     let reached: Vec<Vec<u64>> = [p.project.reach(s.node, false) for s in p.sources]
-    let macros = Set.new<str>()
-    for r in reached { for n in r { for m in p.project.nodes[n].macros { let _ = macros.insert_str_view(m) } } }
-    let used = Set.new<str>()
-    let readable = true
-    for f in c.files {
-        if read_source(f) is .Some(src) { words_in(src, macros, mut used) } else { readable = false }
+    let macros = time_words()
+    let tested = Set.new<str>()
+    for r in reached {
+        for n in r {
+            for m in p.project.nodes[n].macros { let _ = macros.insert_str_view(m) }
+            for m in p.project.nodes[n].tests { let _ = tested.insert_str_view(m) }
+        }
     }
+    let used = Set.new<str>()
+    let sets: Map<str, Vec<u64>> = Map.new() // for each tested macro, the files that set it
+    let usable = true
+    for f in c.files {
+        if read_source(t.paths[f]) is .Some(src) {
+            words_in(src, macros, mut used)
+            for x in scan(src) {
+                if (x.kind == Kind.Macro || x.kind == Kind.Guard) && tested.contains(x.name) {
+                    let _ = sets.update_or_insert_str(x.name, { => [f] }) { mut v => v.push(f) }
+                }
+            }
+        } else {
+            usable = false
+        }
+    }
+    for w in time_words().items_view() { if used.contains(w) { usable = false } }
     let clash: Vec<bool> = [n.macros.view_of().any { m => used.contains(m) } for n in p.project.nodes]
     let kept: Vec<Source> = []
     for i in 0..p.sources.len() {
         let s = p.sources[i]
         let hit = reached[i].view_of().any { n => clash[n] }
-        if hit || !readable {
+        if hit || !usable {
             note(mut why, "a project header sets a macro that the PCH's headers use", 1)
         } else if c.refuses(s.headers) is .Some(reason) {
             note(mut why, reason, 1)
+        } else if tests_foreign(p.project, reached[i], s.headers, c, t, sets) {
+            note(mut why, "tests a macro that only the PCH's headers set", 1)
         } else {
             kept.push(s.clone())
         }
     }
     p.sources = move kept
+}
+
+/// Does one of these files test a macro that the source wouldn't have without the
+/// PCH? With `#ifdef PATH_MAX`, it would silently take the other branch.
+fn tests_foreign(p: Project, files: Vec<u64>, headers: Set<str>, c: Chosen, t: Tree, sets: Map<str, Vec<u64>>) -> bool {
+    if sets.is_empty() { return false }
+    let own: Vec<bool> = Vec.filled<bool>(t.paths.len(), false)
+    let tops: Vec<u64> = []
+    for h in headers.items_view() { if c.tops.lookup_str(h) is .Some(id) { tops.push(id) } }
+    for id in t.closure(tops) { own[id] = true }
+    for n in files {
+        for m in p.nodes[n].tests {
+            if sets.get_view_str(m) is .Some(by) {
+                let has = by.view_of().any { f => own[f] }
+                if !has { return true }
+            }
+        }
+    }
+    false
 }
 
 /// Drops the sources that need a header no one has. The build must be about to
@@ -285,8 +320,9 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
             continue
         }
         drop_missing(mut p, missing(text_of(m.out)), mut report.why)
-        let c = choose(p.names, Tree.parse(text_of(r.err)), p.project)
-        settle(mut p, c, mut report.why)
+        let t = Tree.parse(text_of(r.err))
+        let c = choose(p.names, t, p.project)
+        settle(mut p, c, t, mut report.why)
         if too_few(p, mut report.why) { continue }
         let file = std.path.join(a.headers, "${p.group.key}.h")
         std.sys.Fs.write_atomic(file, std.bytes.of_str(umbrella(c.names)).view_of())?
@@ -294,6 +330,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
         let pch = std.path.join(a.dir, "${p.group.key}.pch")
         builds.push(clang(p, p.flags, ["-Xclang", "-fno-pch-timestamp", "-c", "-x", "c++-header", file, "-o", pch]))
         report.groups.push("${p.group.key}: ${p.sources.len()} compiles, ${c.names.len()} of ${p.names.len()} common headers: ${std.text.join(c.names, " ")}")
+        p.empty = empty_source(c)
         ready.push(move p)
     }
 
@@ -306,6 +343,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
 
     // Build the PCHs. A failed one only costs its group the speedup.
     let results = Runner.run_all(builds, a.jobs)?
+    let clean = test_pchs(a, ready)?
     let keep = Set.new<str>()
     let lines: Vec<str> = []
     for i in 0..ready.len() {
@@ -315,6 +353,8 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
         if size == 0 {
             report.groups.push("$key: no PCH: ${first_error(text_of(results[i].err))}")
             note(mut report.why, "its PCH couldn't be built", ready[i].sources.len())
+        } else if !clean[i] {
+            note(mut report.why, "its PCH would add something to every object", ready[i].sources.len())
         } else if report.bytes + size > allowed {
             note(mut report.why, "over the limit for memory or jobs", ready[i].sources.len())
         } else {
@@ -328,6 +368,29 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
     if !lines.is_empty() { publish(std.path.join(a.dir, "index"), std.bytes.of_str(render(lines)).view_of())? }
     report.planned = lines.len()
     report
+}
+
+/// Compiles an almost empty source with and without each PCH, and compares the
+/// objects. Whatever differs would be in every object that uses the PCH.
+fn test_pchs(a: Args, plans: Vec<Plan>) -> Vec<bool> needs { Runner, std.sys.Fs } fails { std.sys.IoError } {
+    let reqs: Vec<Req> = []
+    for p in plans {
+        let name = std.path.join(a.headers, "${p.group.key}.empty")
+        std.sys.Fs.write_atomic("$name.cpp", std.bytes.of_str(p.empty).view_of())?
+        reqs.push(clang(p, p.flags, ["-w", "-c", "$name.cpp", "-o", "$name.o"]))
+        reqs.push(clang(p, p.flags, ["-w", "-include-pch", std.path.join(a.dir, "${p.group.key}.pch"), "-c", "$name.cpp", "-o", "$name.pch.o"]))
+    }
+    let results = Runner.run_all(reqs, a.jobs)?
+    let clean: Vec<bool> = []
+    for i in 0..plans.len() {
+        let name = std.path.join(a.headers, "${plans[i].group.key}.empty")
+        let same = try { results[i * 2].ok() && results[i * 2 + 1].ok() && std.sys.Fs.read("$name.o")? == std.sys.Fs.read("$name.pch.o")? } catch {
+            std.sys.IoError { .. } => false,
+        }
+        for f in ["$name.cpp", "$name.o", "$name.pch.o"] { remove_quiet(f) }
+        clean.push(same)
+    }
+    clean
 }
 
 pub fn Report.show(r: Report, ms: u64) -> str {

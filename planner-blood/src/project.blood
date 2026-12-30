@@ -17,7 +17,13 @@ pub struct Node {
     pub macros: Vec<str> = [],
     /// Where the first macro is that isn't an include guard.
     pub first_macro: u64 = std.u64.MAX,
+    /// Every macro it tests.
+    pub tests: Vec<str> = [],
     pub odd: bool = false,
+    /// Has a pragma that can change the code after it.
+    pub pragma: bool = false,
+    /// Uses the time of the build. ccache would keep the first one.
+    pub timed: bool = false,
     /// Includes a `config*.h`.
     pub config: bool = false,
     /// Includes a file that the build makes, so its macros aren't known yet.
@@ -33,9 +39,11 @@ pub struct Project {
     /// The package's work directory, as given and with links resolved.
     pub work: str,
     pub real_work: str,
-    /// Include directories in the project, for `"NAME"` and for `<NAME>`.
+    /// The group's include directories in the order Clang searches them: for
+    /// `"NAME"` only, for both, and after the system's own directories.
     pub quote_dirs: Vec<str> = [],
     pub angle_dirs: Vec<str> = [],
+    pub after_dirs: Vec<str> = [],
     /// The group's flags without those directories.
     pub system_flags: Vec<str> = [],
     /// Paths and names of everything the build makes.
@@ -60,9 +68,11 @@ pub fn from_dir(dir: str, path: str) -> str {
     std.path.normalize(if path.starts_with("/") { path.clone() } else { std.path.join(dir, path) })
 }
 
-/// Takes the project's include directories from a group's flags. Which options
-/// are allowed is up to `hemod-key`. This only has to find the directories.
+/// Takes the include directories from a group's flags. Which options are allowed
+/// is up to `hemod-key`. This only has to find the directories.
 pub fn Project.add_dirs(mut p: Project, dir: str, flags: Vec<str>) {
+    let normal: Vec<str> = []
+    let system: Vec<str> = []
     let i: u64 = 0
     while i < flags.len() {
         let first = i
@@ -76,14 +86,20 @@ pub fn Project.add_dirs(mut p: Project, dir: str, flags: Vec<str>) {
             }
             let path = from_dir(dir, value)
             ours = p.owns(path)
-            if ours {
-                if o == "-iquote" { p.quote_dirs.push(path) } else { p.angle_dirs.push(path) }
+            match o {
+                "-iquote" => p.quote_dirs.push(path),
+                "-I" => normal.push(path),
+                "-isystem" => system.push(path),
+                _ => p.after_dirs.push(path),
             }
             break
         }
         i += 1
         if !ours { for f in flags[first..i] { p.system_flags.push(f.clone()) } }
     }
+    // All -I come first, but one that is also given with -isystem doesn't count.
+    for d in normal { if !system.contains(d) { p.angle_dirs.push(d.clone()) } }
+    for d in system { p.angle_dirs.push(d.clone()) }
 }
 
 fn is_file(path: str, mut cache: Cache) -> bool needs { std.sys.Fs } {
@@ -93,21 +109,33 @@ fn is_file(path: str, mut cache: Cache) -> bool needs { std.sys.Fs } {
     there
 }
 
-/// The project file an include leads to, if any.
-fn Project.resolve(p: Project, name: str, quoted: bool, from: str, mut cache: Cache) -> Option<str> needs { std.sys.Fs } {
+/// Where an include leads.
+enum Place {
+    /// To this file of the project.
+    Ours { path: str },
+    /// To a file somewhere else.
+    Elsewhere,
+    /// Not to a file in the group's own directories. Usually a system header.
+    Unknown,
+    /// To a file of the project, unless the system has one by that name.
+    Unsure,
+}
+
+fn Project.resolve(p: Project, name: str, quoted: bool, from: str, mut cache: Cache) -> Place needs { std.sys.Fs } {
+    let tries: Vec<str> = []
     if quoted {
-        let path = from_dir(std.path.parent(from) ?? "/", name)
-        if p.owns(path) && is_file(path, mut cache) { return .Some(path) }
-        for d in p.quote_dirs {
-            let path = from_dir(d, name)
-            if p.owns(path) && is_file(path, mut cache) { return .Some(path) }
-        }
+        tries.push(from_dir(std.path.parent(from) ?? "/", name))
+        for d in p.quote_dirs { tries.push(from_dir(d, name)) }
     }
-    for d in p.angle_dirs {
+    for d in p.angle_dirs { tries.push(from_dir(d, name)) }
+    for path in tries {
+        if is_file(path, mut cache) { return if p.owns(path) { Place.Ours { path: path.clone() } } else { Place.Elsewhere } }
+    }
+    for d in p.after_dirs {
         let path = from_dir(d, name)
-        if p.owns(path) && is_file(path, mut cache) { return .Some(path) }
+        if p.owns(path) && is_file(path, mut cache) { return Place.Unsure }
     }
-    .None
+    Place.Unknown
 }
 
 fn Project.intern(mut p: Project, path: str) -> u64 {
@@ -125,6 +153,12 @@ fn is_ui(name: str) -> bool { base(name).starts_with("ui_") && name.ends_with(".
 
 fn is_config(name: str) -> bool { base(name).starts_with("config") && name.ends_with(".h") }
 
+pub fn time_words() -> Set<str> {
+    let s = Set.new<str>()
+    for w in ["__DATE__", "__TIME__", "__TIMESTAMP__"] { let _ = s.insert(w.clone()) }
+    s
+}
+
 /// Any bytes as text. Only ASCII matters here.
 pub fn read_source(path: str) -> Option<str> needs { std.sys.Fs } {
     try { .Some(std.sys.decode_utf8_lossy(std.sys.Fs.read(path)?)) } catch { std.sys.IoError { .. } => .None }
@@ -138,11 +172,19 @@ pub fn Project.read(mut p: Project, sources: Vec<str>, mut cache: Cache) needs {
         let path = p.nodes[n].path.clone()
         let node = Node { path: path.clone() }
         if read_source(path) is .Some(src) {
+            let hits = Set.new<str>()
+            words_in(src, time_words(), mut hits)
+            node.timed = !hits.is_empty()
             let at: u64 = 0
             for x in scan(src) {
                 match x.kind {
                     .Odd => { node.odd = true },
                     .Guard => node.macros.push(x.name.clone()),
+                    .Test => node.tests.push(x.name.clone()),
+                    .Pragma => {
+                        node.pragma = true
+                        node.first_macro = std.num.min(node.first_macro, at)
+                    },
                     .Macro => {
                         node.macros.push(x.name.clone())
                         node.first_macro = std.num.min(node.first_macro, at)
@@ -156,10 +198,15 @@ pub fn Project.read(mut p: Project, sources: Vec<str>, mut cache: Cache) needs {
                             if later { node.later = true }
                             if later || is_ui(x.name) {
                                 node.outside.push(Outside { name: x.name.clone(), known: false, plain: x.plain, braced: x.braced, at })
-                            } else if p.resolve(x.name, quoted, path, mut cache) is .Some(f) {
-                                node.edges.push(Edge { to: p.intern(f), plain: x.plain, braced: x.braced, at })
                             } else {
-                                node.outside.push(Outside { name: x.name.clone(), known: !quoted, plain: x.plain, braced: x.braced, at })
+                                let place = p.resolve(x.name, quoted, path, mut cache)
+                                if place is .Ours { path: f } {
+                                    node.edges.push(Edge { to: p.intern(f), plain: x.plain, braced: x.braced, at })
+                                } else {
+                                    if place is .Unsure { node.odd = true }
+                                    let known = !quoted || place is .Elsewhere
+                                    node.outside.push(Outside { name: x.name.clone(), known, plain: x.plain, braced: x.braced, at })
+                                }
                             }
                         }
                     },
@@ -227,9 +274,11 @@ pub fn Project.refuses(p: Project, n: u64) -> Option<str> {
     let last: u64 = 0
     for o in node.outside { last = std.num.max(last, o.at) }
     for e in node.edges { if p.nodes[e.to].reaches { last = std.num.max(last, e.at) } }
-    if node.first_macro < last { return .Some("sets a macro before its last system include") }
+    if node.first_macro < last { return .Some("sets a macro or pragma before its last system include") }
     for m in p.reach(n, false) {
         if p.nodes[m].odd { return .Some("has an include the planner can't follow") }
+        if p.nodes[m].pragma && m != n { return .Some("a project header has a pragma that can change code") }
+        if p.nodes[m].timed { return .Some("uses the time of the build") }
         if p.nodes[m].later { return .Some("includes a file the build makes") }
         if p.nodes[m].nested { return .Some("has a system include inside braces") }
     }
