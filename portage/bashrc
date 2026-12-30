@@ -1,0 +1,138 @@
+# hemod's Portage hooks. Source this file from /etc/portage/bashrc:
+#
+#     source /usr/share/hemod/bashrc
+#
+# Your own pre_pkg_setup, pre_src_configure, pre_src_compile and
+# post_src_compile keep working if they are defined above that line. If they come
+# later, or are in a package's file in /etc/portage/env, they replace hemod's.
+# Then call hemod_sweep, hemod_check, hemod_setup and hemod_cleanup from them.
+#
+# Nothing here runs unless a package sets HEMOD_ENABLE=yes (see env/hemod.conf).
+# Problems in hemod_setup never stop a build: it goes on without hemod.
+
+# Stop early, with a clear message, if the compiler the wrapper needs is missing.
+hemod_check() {
+	[[ ${HEMOD_ENABLE} == yes ]] || return 0
+	local tool cc=${CC:-hemocc} cxx=${CXX:-hemocc++} # these two may have options after the name
+	for tool in "${cc%% *}" "${cxx%% *}" "${HEMOD_REAL_CC:-clang}" "${HEMOD_REAL_CXX:-clang++}"; do
+		type -P "${tool}" >/dev/null ||
+			die "hemod is enabled for this package, but \"${tool}\" can't be found. See HEMOD_REAL_CC and HEMOD_REAL_CXX."
+	done
+}
+
+# Is this a directory hemod_setup made, for a build of this user? With userpriv,
+# Portage compiles as its own user but runs pkg_setup and some die hooks as root,
+# so root may also remove that user's directories.
+_hemod_ours() {
+	[[ ${1##*/} == hemod-???????? && -d $1 && ! -L $1 ]] || return 1
+	[[ -O $1 ]] || [[ ${EUID} == 0 && $(stat -c %U -- "$1") == "${PORTAGE_USERNAME:-portage}" ]]
+}
+
+# Delete one build's directory in /dev/shm.
+_hemod_remove() {
+	local dir=$1 root=${HEMOD_SHM_ROOT:-/dev/shm}
+	[[ ${dir%/*} == "${root}" ]] && _hemod_ours "${dir}" || return 1
+	rm -rf --one-file-system -- "${dir}"
+}
+
+# Remove directories whose build is gone. A live build holds a lock on its
+# directory, and the kernel frees it however the build ends. The build user can
+# put anything in these directories, so nothing inside them is opened. The "/."
+# makes opening fail for anything that isn't a directory, such as a pipe put in
+# its place, which would hang.
+# This also runs before pkg_setup, which is always root and so can remove what
+# builds of either user left.
+hemod_sweep() {
+	[[ ${HEMOD_ENABLE} == yes ]] || return 0
+	local dir fd
+	for dir in "${HEMOD_SHM_ROOT:-/dev/shm}"/hemod-????????; do
+		_hemod_ours "${dir}" || continue
+		{ exec {fd}<"${dir}/."; } 2>/dev/null || continue
+		flock -n -x "${fd}" && _hemod_remove "${dir}"
+		exec {fd}<&-
+	done
+}
+
+# Make a directory in /dev/shm and lock it. This shell holds the lock until the
+# compile phase ends. Another build's sweep can remove the directory just before
+# it is locked, so check that it is still there, and try again if not.
+_hemod_new_dir() {
+	local _
+	for _ in 1 2 3; do
+		dir=$(mktemp -d "${HEMOD_SHM_ROOT:-/dev/shm}/hemod-XXXXXXXX") || break
+		{ exec {_HEMOD_LOCK}<"${dir}/."; } 2>/dev/null && flock -n -s "${_HEMOD_LOCK}" && [[ -d ${dir} ]] && return 0
+	done
+	return 1
+}
+
+hemod_setup() {
+	[[ ${HEMOD_ENABLE} == yes && -d ${T} ]] || return 0
+	hemod_cleanup # from an earlier attempt in the same build directory, or an earlier call
+	hemod_sweep
+
+	local dir
+	_hemod_new_dir || { ewarn "hemod: no directory in /dev/shm, building without it"; return 0; }
+	if ln -sT "${dir}" "${T}/hemod" && [[ ! -L ${T}/hemod-headers ]] && mkdir -p "${T}/hemod-headers"; then
+		# Umbrella headers go in hemod-headers, which outlives the compile phase.
+		# In /dev/shm, deleting them would make src_install compile everything again.
+		export HEMOD_DIR="${T}/hemod"
+		# This shell runs as the build user and gets here however it ends,
+		# except by SIGKILL. The die hook and the next build's sweep cover that.
+		# A stopped build often gets the signal twice. The second one must not
+		# end the commands hemod_cleanup runs.
+		[[ -n $(trap -p EXIT) ]] || trap 'trap "" HUP INT TERM; hemod_cleanup' EXIT
+	else
+		ewarn "hemod: setup failed, building without it"
+		_hemod_remove "${dir}"
+		hemod_cleanup
+	fi
+	return 0
+}
+
+# Runs after src_compile, when the phase's shell exits, and as a die hook.
+# Portage may run the die hook in a new process that has none of our variables,
+# so the link in ${T} is what counts. The build user can change that link, so it
+# only counts for a directory with the same owner.
+hemod_cleanup() {
+	local dir
+	if [[ -n ${T} && -L ${T}/hemod ]]; then
+		dir=$(readlink "${T}/hemod")
+		if [[ -z ${dir} || -e ${dir} ]]; then
+			[[ $(stat -c %u -- "${T}/hemod") == "$(stat -c %u -- "${dir}" 2>/dev/null)" ]] && _hemod_remove "${dir}" ||
+				ewarn "hemod: did not remove ${dir}"
+		fi
+		rm -f -- "${T}/hemod"
+	fi
+	[[ -z ${_HEMOD_LOCK} ]] || { exec {_HEMOD_LOCK}<&-; } 2>/dev/null
+	unset HEMOD_DIR _HEMOD_LOCK
+	return 0
+}
+
+# Make NAME run the user's own hook of that name, if there is one, and FUNCTION.
+_hemod_hook() {
+	local name=$1 function=$2 old
+	old=$(declare -f "${name}")
+	if [[ -z ${old} ]]; then
+		eval "${name}() { : hemod-hook; ${function}; }"
+	elif [[ ${old} != *": hemod-hook;"* ]]; then # otherwise Portage reloaded it from an earlier phase
+		eval "_hemod_user_${old}"
+		if [[ ${name} == pre_* ]]; then
+			eval "${name}() { : hemod-hook; _hemod_user_${name}; ${function}; }"
+		else
+			eval "${name}() { : hemod-hook; ${function}; _hemod_user_${name}; }"
+		fi
+	fi
+}
+_hemod_hook pre_pkg_setup hemod_sweep
+_hemod_hook pre_src_configure hemod_check
+_hemod_hook pre_src_compile hemod_setup
+_hemod_hook post_src_compile hemod_cleanup
+
+# Portage reloads variables from earlier phases. These are only valid in the
+# compile phase that set them.
+unset HEMOD_DIR _HEMOD_LOCK
+
+# Portage refuses this call while it only reads metadata, and every package would fail.
+if [[ ${EBUILD_PHASE} != depend ]]; then
+	register_die_hook hemod_cleanup
+fi
