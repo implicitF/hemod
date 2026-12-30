@@ -1,0 +1,14 @@
+package    kde-frameworks/solid-6.32.0
+result     pass
+date       2026-12-30
+hemod      f2baf3f4cf81
+clang      23.1.6, libstdc++ from GCC 16
+flags      -march=znver5 -mno-rdseed -mshstk -O2 -pipe
+use        none
+plan       84 of 104 C++ compiles can use a PCH (PCHs: 1, 34 MB)
+headers    84 compiles, 26 of 42 common headers: QCoreApplication QFile QList QMap QMetaType QMultiHash QObject QPointer QSet QSharedData QSharedPointer QStandardPaths QString QStringList QThreadStorage QTimer QUrl QtCore/QByteArray QtCore/QList QtCore/QMap QtCore/QObject QtCore/QString QtCore/QStringList functional optional sys/types.h
+used       by 84 compiles
+objects    106 compared, 0 differ in the build ID, 0 in anything else
+installed  112 compared, 0 differ in the build ID, 0 in anything else
+calls      84 compiles with a PCH, 30037 functions and variables, 0 changed
+exports    2 programs and libraries, 1118 dynamic symbols, 0 changed, 0 also in a library they use

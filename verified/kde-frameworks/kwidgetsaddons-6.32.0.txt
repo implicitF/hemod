@@ -1,0 +1,14 @@
+package    kde-frameworks/kwidgetsaddons-6.32.0
+result     pass
+date       2026-12-30
+hemod      f2baf3f4cf81
+clang      23.1.6, libstdc++ from GCC 16
+flags      -march=znver5 -mno-rdseed -mshstk -O2 -pipe
+use        none
+plan       85 of 92 C++ compiles can use a PCH (PCHs: 1, 36 MB)
+headers    85 compiles, 32 of 76 common headers: QColor QCoreApplication QDrag QEvent QFont QFontDatabase QGridLayout QHBoxLayout QIcon QImage QLayout QList QMetaType QObject QPainter QPair QPixmap QPoint QPointer QSharedDataPointer QSize QStandardPaths QString QStringList QStyle QTimeLine QTimer QVBoxLayout QWindow QtClassHelperMacros cmath memory
+used       by 85 compiles
+objects    92 compared, 0 differ in the build ID, 0 in anything else
+installed  278 compared, 0 differ in the build ID, 0 in anything else
+calls      85 compiles with a PCH, 36300 functions and variables, 0 changed
+exports    1 programs and libraries, 4399 dynamic symbols, 0 changed, 0 also in a library they use
