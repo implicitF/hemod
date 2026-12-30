@@ -144,7 +144,7 @@ no "--batch refuses half a record" bash -c 'printf "/tmp\0003\0hemocc++\0" | "$1
 echo "using a PCH"
 cat > logs <<'C'
 #!/bin/bash
-[[ $* != *-include-pch* ]] || { echo pch >> "$LOG"; echo "$CCACHE_SLOPPINESS" >> "$LOG.slop"; [[ -z $KILLME ]] || kill -$KILLME $$; [[ -z $FAILPCH ]] || { echo "x.cpp:1:1: error: only with the PCH" >&2; exit 1; }; }
+[[ $* != *-include-pch* ]] || { echo pch >> "$LOG"; echo "[$CCACHE_DISABLE] [${CCACHE_NODISABLE-none}] [$CCACHE_SLOPPINESS]" >> "$LOG.ccache"; [[ -z $KILLME ]] || kill -$KILLME $$; [[ -z $FAILPCH ]] || { echo "x.cpp:1:1: error: only with the PCH" >&2; exit 1; }; }
 exec clang++ "$@"
 C
 chmod +x logs; export LOG=$W/uses HEMOD_REAL_CXX=$W/logs CCACHE_DISABLE=1; H="$BIN/hemocc++ -O2"
@@ -169,15 +169,21 @@ is "... and is noted" "$(cat d/failed)" "a.cpp"$'\t'"error: only with the PCH"
 index broken.cpp; echo 'int x = "";' > broken.cpp; out=$(HEMOD_DIR=d $H -c broken.cpp -o b.o 2>&1); is "a real error is shown once, with its exit status" "$? $(grep -c 'error: cannot init' <<<"$out")" "1 1"
 index a.cpp; printf '#include <vector>\n#warning look\nint w;\n' > warn.cpp; index warn.cpp; has "warnings are passed on" "$(HEMOD_DIR=d $H -c warn.cpp -o w.o 2>&1)" "warning: look"
 index a.cpp; rm -f a.o; ( KILLME=TERM HEMOD_DIR=d $H -c a.cpp -o a.o ) 2>/dev/null; is "a killed compile isn't repeated" "$? $(test -e a.o || echo none)" "143 none"
-index a.cpp; CCACHE_SLOPPINESS=locale HEMOD_DIR=d $H -c a.cpp -o a.o; is "ccache is told that PCHs are fine" "$(cat "$LOG.slop")" "locale,pch_defines,time_macros"
+index a.cpp; ( unset CCACHE_DISABLE; CCACHE_NODISABLE=1 CCACHE_SLOPPINESS=locale HEMOD_DIR=d $H -c a.cpp -o a.o ); is "ccache is off for a compile with a PCH, whatever the user set" "$(cat "$LOG.ccache")" "[1] [none] [locale]"
 index a.cpp; mkdir d/planning; exec {l}<d/planning/.; flock -x $l; ( exec {l}<&-; HEMOD_DIR=d $H -c a.cpp -o a.o; echo done > d/end ) & sleep 0.3
 is "waits while the planner holds its lock" "$(cat d/end 2>/dev/null)" ""; ( HEMOD_DIR=d timeout 5 $H -E a.cpp > /dev/null ); is "... but not for a compile that can't use a PCH" $? 0
 out=$(HEMOD_LONGEST_WAIT=1 HEMOD_DIR=d timeout 5 $H -c a.cpp -o a.o 2>&1); has "... but not for good, even if this compile holds the lock itself" "$? $out" "0 hemocc++: hemod-plan takes too long"
 index a.cpp; exec {l}<&-; wait; is "... and goes on when it ends" "$(cat d/end) $(uses)" "done 1"
 rm -r d/planning; mkfifo d/planning; ( HEMOD_DIR=d timeout 5 $H -c a.cpp -o a.o ); is "a pipe in place of the lock can't hang it" $? 0
 if [[ -e /usr/lib/ccache/bin/clang++ ]]; then
-	unset CCACHE_DISABLE; export CCACHE_DIR=$W/cc2; rm d/planning; for i in 1 2; do index a.cpp; rm -f a.o; HEMOD_REAL_CXX=/usr/lib/ccache/bin/clang++ $BIN/hemod-key -- $H -c a.cpp | cut -f1 > k2
-		cp d/$k.pch "d/$(cat k2).pch"; k=$(cat k2) index a.cpp; HEMOD_REAL_CXX=/usr/lib/ccache/bin/clang++ HEMOD_DIR=d $H -c a.cpp -o a.o; done
-	is "ccache gives the same object back for a compile with a PCH" "$(ccache --print-stats | awk '$1 ~ /^(direct|preprocessed)_cache_hit$/ { n += $2 } END { print n }') $(cmp plain.o a.o && echo same)" "1 same"
+	unset CCACHE_DISABLE; export CCACHE_DIR=$W/cc2 HEMOD_REAL_CXX=/usr/lib/ccache/bin/clang++; rm d/planning
+	n=$("$BIN/hemod-key" -- $H -c a.cpp | cut -f1); mv d/$k.pch d/$n.pch; k=$n # the compiler is part of the key
+	count() { ccache --print-stats | awk -v names=" $* " 'index(names, " " $1 " ") { n += $2 } END { print n + 0 }'; } # how often ccache counted these
+	index a.cpp; for i in 1 2; do rm -f a.o; CCACHE_NODISABLE=1 HEMOD_DIR=d $H -c a.cpp -o a.o; done
+	is "ccache: compiles with a PCH don't reach it" "$(count cache_miss direct_cache_hit preprocessed_cache_hit could_not_use_precompiled_header) $(cmp plain.o a.o && echo same)" "0 same"
+	index other.cpp; for i in 1 2; do rm -f a.o; HEMOD_DIR=d $H -c a.cpp -o a.o; done
+	is "ccache: a compile that isn't in the plan is cached, and found again" "$(count cache_miss) $(count direct_cache_hit) $(cmp plain.o a.o && echo same)" "1 1 same"
+	index a.cpp; head -c 5000 d/$k.pch > half; mv -f half d/$k.pch; rm -f a.o; HEMOD_DIR=d $H -c a.cpp -o a.o
+	is "ccache: the repeat without a damaged PCH finds it too" "$(count cache_miss) $(count direct_cache_hit) $(wc -l < d/failed) $(cmp plain.o a.o && echo same)" "1 2 1 same"
 fi
 finish

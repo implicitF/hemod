@@ -2,6 +2,7 @@ namespace hemod_plan
 
 /// One command. The environment is ours, plus `set_env` and without HEMOD_DIR:
 /// hemocc++ would look for the index there, and wait for this planner to end.
+/// CCACHE_NODISABLE is left out too, because it wins over CCACHE_DISABLE.
 pub struct Req {
     argv: Vec<str>,
     cwd: str,
@@ -39,7 +40,7 @@ fn command_of(req: Req) -> std.sys.Command needs { std.sys.Env } {
     let env: Vec<str> = []
     for kv in std.sys.Env.vars() {
         let replaced = req.set_env.view_of().any { s => s.0 == kv.0 }
-        if !replaced && kv.0 != "HEMOD_DIR" { env.push("${kv.0}=${kv.1}") }
+        if !replaced && kv.0 != "HEMOD_DIR" && kv.0 != "CCACHE_NODISABLE" { env.push("${kv.0}=${kv.1}") }
     }
     for kv in req.set_env { env.push("${kv.0}=${kv.1}") }
     cmd.env = .Some(move env)

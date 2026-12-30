@@ -6,7 +6,8 @@
  *
  * The real compiler comes from HEMOD_REAL_CC or HEMOD_REAL_CXX, by default
  * "clang" or "clang++". A plain name is looked up in PATH, which is how
- * Portage puts ccache in front of the compiler, so ccache keeps working. */
+ * Portage puts ccache in front of the compiler, so ccache keeps working. Only
+ * compiles with a PCH go past it. */
 #define _GNU_SOURCE
 #include "key.h"
 
@@ -144,7 +145,6 @@ static void compile_with_pch(const char *real, int argc, char **argv, const char
 {
 	char **with = calloc((size_t)argc + 3, sizeof *with), buf[65536];
 	int errors = memfd_create("hemocc-errors", MFD_CLOEXEC), status;
-	const char *slop = getenv("CCACHE_SLOPPINESS");
 	pid_t pid;
 
 	if (!with || errors < 0)
@@ -155,9 +155,11 @@ static void compile_with_pch(const char *real, int argc, char **argv, const char
 	if ((pid = fork()) < 0)
 		return;
 	if (pid == 0) {
-		/* Without these two, ccache doesn't cache compiles that use a PCH. */
-		snprintf(buf, sizeof buf, "%s%spch_defines,time_macros", slop ? slop : "", slop && *slop ? "," : "");
-		setenv("CCACHE_SLOPPINESS", buf, 1);
+		/* A PCH differs in a few bytes each time it is built, so ccache could
+		 * never reuse the result and would only fill up. All other compiles,
+		 * also the repeat without the PCH, keep using it. */
+		setenv("CCACHE_DISABLE", "1", 1);
+		unsetenv("CCACHE_NODISABLE"); /* would win over CCACHE_DISABLE */
 		if (dup2(errors, STDERR_FILENO) >= 0)
 			execv(real, with);
 		_exit(127);
