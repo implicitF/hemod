@@ -2,13 +2,15 @@ namespace hemod_plan
 
 /// One entry of `ninja -t compdb`.
 @derive(std.Json)
-pub struct Entry { pub directory: str, pub command: str }
+pub struct Entry { pub directory: str, pub command: str, pub output: str }
 
-/// One C++ compile.
-pub struct Unit { pub dir: str, pub argv: Vec<str> }
+/// One C++ compile. `out` is the object as Ninja names it.
+pub struct Unit { pub dir: str, pub argv: Vec<str>, pub out: str = "" }
 
 /// Compiles with the same key. `argv` is one of them, for its flags.
-pub struct Group { pub key: str, pub dir: str, pub argv: Vec<str>, pub sources: Vec<str> }
+/// `objects` has the source and object of each, because two targets can compile the
+/// same source with the same flags.
+pub struct Group { pub key: str, pub dir: str, pub argv: Vec<str>, pub sources: Vec<str>, pub objects: Vec<(str, str)> = [] }
 
 @derive(Copy, Eq, Show)
 pub enum SplitError {
@@ -104,7 +106,7 @@ pub fn units(compdb: [u8], mut why: Map<str, u64>) -> Vec<Unit> fails { std.json
         if base(e.command[0..end]) != "hemocc++" { continue }
         try {
             let argv = split(e.command)?
-            if argv.contains("-c") { found.push(Unit { dir: e.directory.clone(), argv: move argv }) }
+            if argv.contains("-c") { found.push(Unit { dir: e.directory.clone(), argv: move argv, out: e.output.clone() }) }
         } catch {
             SplitError.Shell { .. } | SplitError.Unterminated { .. } => note(mut why, "needs a shell", 1),
         }
@@ -155,6 +157,7 @@ pub fn group(units: Vec<Unit>, keys: str, mut why: Map<str, u64>) -> Option<Vec<
             note(mut why, rest, 1)
             continue
         }
+        if at.lookup_str(key) is .Some(g) { groups[g].objects.push((rest.to_owned(), units[i].out.clone())) }
         if !seen.insert(line.to_owned()) { continue } // listed twice
         if at.lookup_str(key) is .Some(g) {
             groups[g].sources.push(rest.to_owned())
@@ -165,6 +168,7 @@ pub fn group(units: Vec<Unit>, keys: str, mut why: Map<str, u64>) -> Option<Vec<
                 dir: units[i].dir.clone(),
                 argv: units[i].argv.clone(),
                 sources: [rest.to_owned()],
+                objects: [(rest.to_owned(), units[i].out.clone())],
             })
         }
     }

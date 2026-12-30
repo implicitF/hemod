@@ -14,7 +14,7 @@ check() {
 	for f in a b c d; do printf '#include <cmath>\n#include <vector>\nint %s(std::vector<int> &v) { return v[2]; }\n' $f > p/$f.cpp; done
 	{ printf 'rule cxx\n  command = %s -O2 -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n' "$BIN/hemocc++"
 	  for f in a b c d e; do echo "build $f.o: cxx ../$f.cpp"; done; } > p/b/build.ninja
-	"$PLAN" --dir "$SHM/p" --headers "$W/p/h" --work "$W/p" --build-dir "$W/p/b" -j 8 > p/log
+	"$PLAN" --dir "$SHM/p" --headers "$W/p/h" --work "$W/p" --build-dir "$W/p/b" -j 8 --no-record > p/log
 	"$ROOT/tests/symbols.py" calls "$SHM/p" p/b; echo "rc $?"
 }
 # object FLAGS: does the object of e.cpp stay the same with the PCH?
