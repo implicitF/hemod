@@ -88,9 +88,7 @@ differs "include path" key hemocc++ -O2 -DA=1 -Iinc2 -c x.cpp
 differs "hardening macro" key hemocc++ -O2 -DA=1 -Iinc -D_GLIBCXX_ASSERTIONS -c x.cpp
 differs "split differently" key hemocc++ -O2 -D A=1 -Iinc -c x.cpp
 differs "working directory" "$BIN/hemod-key" -C / -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
-differs "CPATH" env CPATH=/x "$BIN/hemod-key" -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
 differs "CPATH set but empty" env CPATH= "$BIN/hemod-key" -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
-differs "CPLUS_INCLUDE_PATH" env CPLUS_INCLUDE_PATH=/x "$BIN/hemod-key" -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
 mkdir real && ln -s real link
 is "a link to the working directory gives the same key" "$("$BIN/hemod-key" -C link -- hemocc++ -c x.cpp)" "$("$BIN/hemod-key" -C real -- hemocc++ -c x.cpp)"
 for v in CLANG_NO_DEFAULT_CONFIG SOURCE_DATE_EPOCH HOME HEMOD_REAL_CXX; do
@@ -110,7 +108,7 @@ refused "an option is missing its value" hemocc++ -c x.cpp -D
 for o in -E -S -M -MM -x - -- -### -emit-llvm -emit-ast --preprocess --assemble --precompile --analyze -Wp,-E \
 	-include -includeconf.h --include=conf.h -imacros -Wp,-include,conf.h -Wp,-DA,-include,conf.h -Wp,-D -Wp,-DA,-U -Wp,-imacros,conf.h \
 	-include-pch -emit-pch -fpch-codegen -Xclang -Xclang=-include --config=p.cfg --config-user-dir=x --no-default-config -mcpu=help -mtune=help -frounding-math -ftrapping-math \
-	-fmodules -fmodule-file=x -fcxx-modules -fprebuilt-module-path=. -fsyntax-only -fplugin=x.so -fsanitize-ignorelist=x \
+	-fmodules -fmodule-file=x -fcxx-modules -fprebuilt-module-path=. -fsyntax-only -fplugin=x.so -fsanitize=undefined -fsanitize-ignorelist=x \
 	-fprofile-use=x -save-temps --save-temps -save-temps=obj -no-integrated-cpp -mllvm -ObjC++ -ox.o -MFx.d -B/x --made-up; do
 	is "refused: $o" "$(key hemocc++ -O2 "$o" -c x.cpp)" "-"$'\t'"has an option hemod doesn't know to be safe: $o"
 done
@@ -121,6 +119,7 @@ is "refused: a line break in the file name" "$(key hemocc++ -c $'x\n0000\ty.cpp'
 is "refused: a tab in the file name" "$(key hemocc++ -c $'x\ty.cpp')" "-"$'\t'"a tab or line break in the file name"
 is "a line break in an option still gives one line" "$(key hemocc++ $'-fbad\nKEY\tevil.cpp' -c t.cpp)" "-"$'\t'"has an option hemod doesn't know to be safe: -fbad?KEY?evil.cpp"
 is "refused: CCC_OVERRIDE_OPTIONS" "$(CCC_OVERRIDE_OPTIONS='+-DX' key hemocc++ -c x.cpp)" "-"$'\t'"CCC_OVERRIDE_OPTIONS is set"
+for v in CPATH CPLUS_INCLUDE_PATH; do is "refused: $v" "$(env "$v=/x" "$BIN/hemod-key" -- hemocc++ -c x.cpp)" "-"$'\t'"CPATH or CPLUS_INCLUDE_PATH is set"; done
 accepted() { local r; r=$(key "$@"); if [[ $r == ????????????????????????????????????????????????????????????????$'\t'* ]]; then ok "accepted: ${*:0:60}"; else bad "accepted: $*" "$r"; fi; }
 # The real flags of kde-frameworks/kwidgetsaddons on this kind of system.
 accepted hemocc++ -DKF6WidgetsAddons_EXPORTS -DQT_DEPRECATED_WARNINGS_SINCE=0x70000 -I/b/src -isystem /usr/include/qt6 -DQT_NO_DEBUG \

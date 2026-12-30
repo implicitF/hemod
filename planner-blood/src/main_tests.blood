@@ -133,6 +133,8 @@ test "every program can fail" {
         ("/bin/hemod-key --flags", Rule { has: "--flags", out: "-O2\0-g0\0" }, "6 K1.pch:3000 index:110"),
         ("-fshow-skipped-includes", Rule { has: "-H", code: 1, err: "x: error: no\n" }, "0 "),
         ("-E -P", Rule { has: "-E -P", code: 1 }, "0 "),
+        ("-E -P", Rule { has: "-E -P", out: "int x;\nhemod_assertions\n" }, "0 "),
+        ("nothing", Rule { has: "K1.rare.h", code: 1, err: "x: error: no\n" }, "6 K1.pch:3000 index:110"),
         ("touch -d @1 -- /t/headers/K1.h", Rule { has: "touch", code: 1 }, "io "),
         ("-fno-pch-timestamp", Rule { has: "-fno-pch-timestamp", code: 1, writes: 10 }, "0 "), // half a PCH is removed
         ("-fno-pch-timestamp", Rule { has: "-fno-pch-timestamp" }, "0 "), // says it worked, but wrote nothing

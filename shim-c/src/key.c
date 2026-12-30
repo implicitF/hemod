@@ -54,7 +54,8 @@ static const char *const MACHINE[] = {
 
 /* -fNAME or -fno-NAME. A name ending in "=" takes any value. rounding-math and
  * trapping-math are left out: even with a PCH built from the same flags, Clang
- * loses them in some functions, and the program calculates differently. */
+ * loses them in some functions, and the program calculates differently. So is
+ * sanitize=: other headers in the PCH change the order of its tables. */
 static const char *const FEATURE[] = {
 	"PIC", "pic", "PIE", "pie", "plt", "visibility=", "visibility-inlines-hidden", "direct-access-external-data",
 	"semantic-interposition", "gnu-unique", "common", "ident", "tls-model=", "exceptions", "rtti", "operator-names",
@@ -68,7 +69,7 @@ static const char *const FEATURE[] = {
 	"excess-precision=", "stack-protector", "stack-protector-strong", "stack-protector-all",
 	"stack-clash-protection", "cf-protection", "cf-protection=", "trivial-auto-var-init=", "zero-call-used-regs=",
 	"strict-flex-arrays=", "hardened", "lto", "lto=", "fat-lto-objects", "whole-program-vtables", "split-lto-unit",
-	"openmp", "openmp=", "openmp-simd", "sanitize=", "sanitize-recover=", "sanitize-trap=", "template-depth=",
+	"openmp", "openmp=", "openmp-simd", "template-depth=",
 	"template-backtrace-limit=", "constexpr-depth=", "constexpr-steps=", "bracket-depth=", "error-limit=",
 	"color-diagnostics", "diagnostics-color", "diagnostics-color=", "ansi-escape-codes", "caret-diagnostics",
 	"diagnostics-show-option", "message-length=", "macro-prefix-map=", "file-prefix-map=", "debug-prefix-map=",
@@ -161,6 +162,11 @@ void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *
 	/* It can add any option, including ones refused below. */
 	if ((v = getenv("CCC_OVERRIDE_OPTIONS")) && *v) {
 		out->reason = "CCC_OVERRIDE_OPTIONS is set";
+		return;
+	}
+	/* The planner doesn't look for headers there. */
+	if (((v = getenv("CPATH")) && *v) || ((v = getenv("CPLUS_INCLUDE_PATH")) && *v)) {
+		out->reason = "CPATH or CPLUS_INCLUDE_PATH is set";
 		return;
 	}
 	for (int i = 1; i < argc; i++) {

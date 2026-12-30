@@ -88,6 +88,21 @@ test "other ways to write #" {
     assert shown("??=define A\n#include <a>\n") == "O: A:a"
 }
 
+test "a byte order mark" {
+    assert shown("\u{feff}#define A\n#include <a>\n") == "M:A A:a"
+    assert shown("\u{feff}#ifndef G\n#define G\n#include <a>\n#endif\n") == "G:G A:a"
+}
+
+test "line ends that the scanner doesn't follow" {
+    assert shown("int a;\r#define A\n") == "O:"
+    assert shown("int a;\r\n#include <a>\r\n") == "A:a"
+    assert shown("#include <a>\r") == "O: A:a"
+    assert shown("\0#define A\n") == "O:"
+    assert shown("// x \\ \n#include <a>\n") == "O: A:a"
+    assert shown("// x \\\n#include <b>\n#include <a>\n") == "A:a"
+    assert shown("char *s = \"\\\\ \\t \";\n#include <a>\n") == "A:a"
+}
+
 test "names that need escapes" {
     assert shown("#include <a\\b>\n#include <a\"b>\n#include <ab>\n") == "O: O: A:ab"
 }

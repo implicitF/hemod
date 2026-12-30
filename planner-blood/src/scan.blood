@@ -207,6 +207,30 @@ fn is_pragma_operator(b: [u8], i: u64) -> bool {
     std.bytes.find(b, p, i, b"_Pragma") < i
 }
 
+/// Does Clang split this file into lines in a way that the scanner doesn't? It
+/// ends a line at a lone CR, skips NUL bytes, and joins lines when blanks follow
+/// the backslash.
+fn has_odd_lines(b: [u8]) -> bool {
+    if std.bytes.find_byte(b, 0, b.len(), 0u8) < b.len() { return true }
+    let at: u64 = 0
+    while true {
+        at = std.bytes.find_byte(b, at, b.len(), '\r')
+        if at == b.len() { break }
+        at += 1
+        if at == b.len() || b[at] != '\n' { return true }
+    }
+    at = 0
+    while true {
+        at = std.bytes.find_byte(b, at, b.len(), '\\')
+        if at == b.len() { break }
+        let first = at + 1
+        at = first
+        while at < b.len() && (b[at] == ' ' || b[at] == '\t' || b[at] == 11u8 || b[at] == 12u8) { at += 1 }
+        if at > first && at < b.len() && (b[at] == '\n' || b[at] == '\r') { return true }
+    }
+    false
+}
+
 /// Every directive in a file that matters to a PCH.
 pub fn scan(src: str) -> Vec<Item> {
     let b: [u8] = src
@@ -220,10 +244,10 @@ pub fn scan(src: str) -> Vec<Item> {
     let guard_item: u64 = std.u64.MAX
     let guard_open = false
     let guarded = false // the guard's `#endif` was the last thing in the file
-    let i: u64 = 0
-    let past: u64 = 0 // everything before this was looked at
+    let i: u64 = if b.len() >= 3 && b[0] == 0xEFu8 && b[1] == 0xBBu8 && b[2] == 0xBFu8 { 3 } else { 0 } // a byte order mark
+    let past = i // everything before this was looked at
     // Trigraphs for # and \. Old, and off in most modes, but they could hide a directive.
-    if std.bytes.find(b, 0, b.len(), b"??=") < b.len() || std.bytes.find(b, 0, b.len(), b"??/") < b.len() {
+    if std.bytes.find(b, 0, b.len(), b"??=") < b.len() || std.bytes.find(b, 0, b.len(), b"??/") < b.len() || has_odd_lines(b) {
         items.push(Item { kind: .Odd, name: "", plain: true, braced: false })
         depths.push(0)
     }

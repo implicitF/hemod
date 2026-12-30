@@ -52,10 +52,12 @@ printf '#include <vector>\n#ifdef _GLIBCXX_MAP\nint has_map;\n#endif\n%s\n' "$bo
 mkdir -p inc third; echo '#define _GLIBCXX_ASSERTIONS 1' > inc/opts.h; echo > third/opts.h # Clang takes the first one, whatever the order of the options
 printf '#include <opts.h>\n#include <vector>\n%s\n' "$body" > order.cpp
 printf '%%:define _GLIBCXX_ASSERTIONS 1\n#include <vector>\n%s\n' "$body" > digraph.cpp
+printf '\357\273\277#define _GLIBCXX_ASSERTIONS 1\n#include <vector>\n%s\n' "$body" > mark.cpp # a byte order mark comes first
+printf '#include "ui_own.h"\n#include <vector>\n%s\n' "$body" > ui.cpp; echo '#define _GLIBCXX_ASSERTIONS 1' > ui_own.h # not made from a .ui file
 printf '#include <vector>\nconst char *built() { return __TIME__; }\n%s\n' "$body" > timed.cpp
 printf '#include <vector>\n#include <iostream>\n%s\n' "$body" > stream.cpp; for i in 1 2 3; do cp stream.cpp stream$i.cpp; done
 cd .. || exit 1
-traps="macro config header generated untold computed unrelated braces pragma hidden tests order digraph"
+traps="macro config header generated untold computed unrelated braces pragma hidden tests order digraph mark ui"
 project one "-O2 -isystem ../third -I../inc" one/{a,b,c,d,e}.cpp $(for t in $traps; do echo one/$t.cpp; done) one/stream{,1,2,3}.cpp
 sed -i 's#\.\./one/#../#; s#^build one/#build #' one/b/build.ninja
 sed -i "s#^rule gen#build timed.o: cxx ../timed.cpp || ../gen.h\n&#" one/b/build.ninja # not a trap: only ccache would give another object
@@ -96,7 +98,7 @@ is "no build directory, or no ninja: an error, no crash" "$(tr '\n' ' ' < tools/
 
 echo "compile errors"
 copy err; echo 'int broken = "text";' >> err/a.cpp; plan err; HEMOD_DIR=$SHM/err build err
-is "an error in the source is shown once, and the rest is built" "$(grep -c 'error: cannot init' err/log) $(ls err/b/*.o | wc -l)" "1 22"
+is "an error in the source is shown once, and the rest is built" "$(grep -c 'error: cannot init' err/log) $(ls err/b/*.o | wc -l)" "1 24"
 printf '#warning look\n' >> err/b.cpp; rm -f log/*; HEMOD_DIR=$SHM/err build err; has "warnings are shown" "$(cat err/log)" "warning: look"; yes "... with the PCH" test -e log/b.cpp
 
 echo "the build doesn't wait longer than it has to"
@@ -132,6 +134,22 @@ for h in adds counts; do
 	build $h; sums $h > ref.$h; clean $h; plan $h; HEMOD_DIR=$SHM/$h build $h
 	is "<$h.h>: no PCH, and the same objects" "$(planned $h)$(grep -c 'add something to every object' $h/plan.log) $(sums $h | diff ref.$h - | wc -l)" "1 0"
 done
+mkdir -p rare; printf '#pragma once\n#ifdef PATH_MAX\ninline int rare() { return 1; }\n#else\ninline int rare() { return 2; }\n#endif\n' > sys/rare.h; echo '#include <nowhere.h>' > sys/broken.h; echo '#error not here' > sys/stop.h
+for f in a b c d; do printf '#include <limits.h>\n#include <vector>\n%s\n' "$body" > rare/$f.cpp; done
+printf '#include <vector>\n#include <rare.h>\nint r() { return rare(); }\n%s\n' "$body" > rare/e.cpp
+printf '#include <vector>\n#include <limits.h>\n#include <rare.h>\nint r() { return rare(); }\n%s\n' "$body" > rare/f.cpp
+printf '#include <vector>\n#ifdef NEVER\n#include <broken.h>\n#endif\n%s\n' "$body" > rare/g.cpp
+printf '#include <vector>\n#ifdef __linux__\n#include <rare.h>\nint r() { return rare(); }\n#endif\n%s\n' "$body" > rare/h.cpp
+sed 's/broken/stop/' rare/g.cpp > rare/i.cpp
+project rare "-O2 -isystem $W/sys" rare/{a,b,c,d,e,f,g,h}.cpp; sed -i "s#\.\./rare/#../#; s#^build rare/#build #" rare/b/build.ninja
+build rare; sums rare > ref.rare; clean rare; plan rare
+is "a rare header that tests a macro of the PCH: only with the header that sets it" "$(planned rare)" "a.cpp b.cpp c.cpp d.cpp f.cpp g.cpp "
+HEMOD_DIR=$SHM/rare build rare; is "... and the same objects" "$(sums rare | diff ref.rare - | wc -l)" 0
+sed -i 's#^build a.o#build i.o: cxx ../i.cpp || ../gen.h\n&#' rare/b/build.ninja; clean rare; plan rare
+is "a rare header that doesn't work only costs its own source" "$(planned rare)" "a.cpp b.cpp c.cpp d.cpp f.cpp g.cpp "
+mkdir -p checks; for f in a b c d; do printf '#include <chrono>\n#include <vector>\n%s\n' "$body" > checks/$f.cpp; done; printf '#include <vector>\n%s\n' "$body" > checks/plain.cpp
+project checks "-O2 -std=c++20 -D_GLIBCXX_ASSERTIONS" checks/{a,b,c,d,plain}.cpp; sed -i "s#\.\./checks/#../#; s#^build checks/#build #" checks/b/build.ninja; plan checks
+is "no PCH with libstdc++'s assertions" "$(planned checks)$(grep -c "checks libstdc++'s assertions" checks/plan.log)" 1
 is "the test files are gone" "$(ls adds/headers | grep -c empty)" 0
 
 echo "what the planner's programs see"
@@ -144,8 +162,13 @@ echo "debug info"
 copy debug; sed -i "s/ -O2 / -O2 -g /" debug/b/build.ninja; plan debug
 is "no PCH with -g, because it would change the debug info" "$(planned debug)$(grep -c "makes debug info" debug/plan.log)" 1
 
-echo "several build directories"
-for d in x y; do mkdir -p "multi/$d"; cp one/{a,b,c,d,e}.cpp one/own.h "multi/$d/"; project "multi/$d" "-O2 $([[ $d == y ]] && echo -DY=1)" multi/$d/{a,b,c,d,e}.cpp; sed -i "s#\.\./multi/$d/#../#; s#^build multi/$d/#build #" "multi/$d/b/build.ninja"; done
-mkdir -p "$SHM/multi" multi/headers; "$PLAN" --dir "$SHM/multi" --headers "$W/multi/headers" --work "$W/multi" --build-dir "$W/multi/x/b" --build-dir "$W/multi/y/b" -j 8 > multi/log
-is "each set of flags gets its own PCH" "$(ls "$SHM"/multi/*.pch | wc -l) $(tail -n +2 "$SHM/multi/index" | wc -l)" "2 10"
+echo "several build directories, as a multilib package has"
+y=-m32; echo '#include <vector>' | clang++ -m32 -fsyntax-only -x c++ - 2>/dev/null || y=-DY=1 # no 32-bit headers here
+for d in x y; do
+	mkdir -p "multi/$d"; cp one/{a,b,c,d,e}.cpp one/own.h "multi/$d/"; project "multi/$d" "-O2 $([[ $d == y ]] && echo "$y")" multi/$d/{a,b,c,d,e}.cpp
+	sed -i "s#\.\./multi/$d/#../#; s#^build multi/$d/#build #" "multi/$d/b/build.ninja"; build multi/$d; sums multi/$d > ref.$d; clean multi/$d
+done
+mkdir -p "$SHM/multi" multi/headers; rm -f log/*; "$PLAN" --dir "$SHM/multi" --headers "$W/multi/headers" --work "$W/multi" --build-dir "$W/multi/x/b" --build-dir "$W/multi/y/b" -j 8 > multi/log
+is "each set of flags gets its own PCH ($y)" "$(ls "$SHM"/multi/*.pch | wc -l) $(tail -n +2 "$SHM/multi/index" | wc -l)" "2 10"
+for d in x y; do HEMOD_DIR=$SHM/multi build multi/$d; is "directory $d: every compile uses it, with the same objects" "$(ls log | wc -l) $(sums multi/$d | diff ref.$d - | wc -l) $(ls "$SHM/multi" | grep -c failed)" "5 0 0"; rm -f log/*; done
 finish

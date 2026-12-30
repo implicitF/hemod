@@ -42,7 +42,14 @@ pub struct Report {
 }
 
 /// A source that may use its group's PCH.
-struct Source { name: str, node: u64, headers: Set<str> }
+struct Source {
+    name: str,
+    node: u64,
+    /// What it always includes from outside.
+    headers: Set<str>,
+    /// The same with everything behind an `#if`.
+    maybe: Set<str>,
+}
 
 struct Plan {
     group: Group,
@@ -50,6 +57,8 @@ struct Plan {
     project: Project,
     sources: Vec<Source>,
     names: Vec<str>,
+    /// Every other header these sources may include.
+    rare: Vec<str> = [],
     /// See `empty_source`.
     empty: str = "",
 }
@@ -120,12 +129,16 @@ fn study(move g: Group, flags: Vec<str>, a: Args, real_work: str, made: Set<str>
         }
         let headers = project.system_headers(node)
         for h in headers.items_view() { note(mut uses, h, 1) }
-        sources.push(Source { name: there[i].clone(), node, headers })
+        sources.push(Source { name: there[i].clone(), node, headers, maybe: project.all_headers(node) })
     }
     let names: Vec<str> = []
     for h in uses.keys_view() { if (uses.lookup_str(h) ?? 0) >= MIN_USES { names.push(h.clone()) } }
     names.sort()
-    Plan { group: move g, flags: flags.clone(), project, sources, names }
+    let others = Set.new<str>()
+    for s in sources { for h in s.maybe.items_view() { if (uses.lookup_str(h) ?? 0) < MIN_USES { let _ = others.insert_str_view(h) } } }
+    let rare: Vec<str> = [h.clone() for h in others.items_view()]
+    rare.sort()
+    Plan { group: move g, flags: flags.clone(), project, sources, names, rare }
 }
 
 /// Drops the sources for which these headers would mean something else than
@@ -141,8 +154,26 @@ fn settle(mut p: Plan, c: Chosen, t: Tree, mut why: Map<str, u64>) needs { std.s
         }
     }
     let used = Set.new<str>()
-    let sets: Map<str, Vec<u64>> = Map.new() // for each tested macro, the files that set it
     let usable = true
+    // What each source always and maybe includes from the system, and what those
+    // files test. Files in the PCH were read without the source, so they don't count.
+    let in_pch: Vec<bool> = Vec.filled<bool>(t.paths.len(), false)
+    for f in c.files { in_pch[f] = true }
+    let own: Vec<Vec<u64>> = [t.closure(c.tops_of(s.headers)) for s in p.sources]
+    let maybe: Vec<Vec<u64>> = [t.closure(c.tops_of(s.maybe)) for s in p.sources]
+    let tests: Vec<Vec<str>> = [[] for f in t.paths]
+    let looked: Vec<bool> = in_pch.clone()
+    for files in maybe {
+        for f in files {
+            if looked[f] { continue }
+            looked[f] = true
+            if read_source(t.paths[f]) is .Some(src) {
+                for x in scan(src) { if x.kind == Kind.Test { tests[f].push(x.name.clone()) } }
+            }
+            for m in tests[f] { let _ = tested.insert_str_view(m) }
+        }
+    }
+    let sets: Map<str, Vec<u64>> = Map.new() // for each tested macro, the files of the PCH that set it
     for f in c.files {
         if read_source(t.paths[f]) is .Some(src) {
             words_in(src, macros, mut used)
@@ -165,7 +196,7 @@ fn settle(mut p: Plan, c: Chosen, t: Tree, mut why: Map<str, u64>) needs { std.s
             note(mut why, "a project header sets a macro that the PCH's headers use", 1)
         } else if c.refuses(s.headers) is .Some(reason) {
             note(mut why, reason, 1)
-        } else if tests_foreign(p.project, reached[i], s.headers, c, t, sets) {
+        } else if tests_foreign(p.project, reached[i], own[i], maybe[i], tests, sets) {
             note(mut why, "tests a macro that only the PCH's headers set", 1)
         } else {
             kept.push(s.clone())
@@ -174,23 +205,22 @@ fn settle(mut p: Plan, c: Chosen, t: Tree, mut why: Map<str, u64>) needs { std.s
     p.sources = move kept
 }
 
-/// Does one of these files test a macro that the source wouldn't have without the
-/// PCH? With `#ifdef PATH_MAX`, it would silently take the other branch.
-fn tests_foreign(p: Project, files: Vec<u64>, headers: Set<str>, c: Chosen, t: Tree, sets: Map<str, Vec<u64>>) -> bool {
+/// Does a source test a macro that it wouldn't have without the PCH? With
+/// `#ifdef PATH_MAX`, it would silently take the other branch. `files` are the
+/// project's files that it includes, `own` those of the system, and `maybe` the
+/// latter with everything behind an `#if`.
+fn tests_foreign(p: Project, files: Vec<u64>, own: Vec<u64>, maybe: Vec<u64>, tests: Vec<Vec<str>>, sets: Map<str, Vec<u64>>) -> bool {
     if sets.is_empty() { return false }
-    let own: Vec<bool> = Vec.filled<bool>(t.paths.len(), false)
-    let tops: Vec<u64> = []
-    for h in headers.items_view() { if c.tops.lookup_str(h) is .Some(id) { tops.push(id) } }
-    for id in t.closure(tops) { own[id] = true }
-    for n in files {
-        for m in p.nodes[n].tests {
-            if sets.get_view_str(m) is .Some(by) {
-                let has = by.view_of().any { f => own[f] }
-                if !has { return true }
-            }
-        }
-    }
+    let mine = Set.new<u64>()
+    for f in own { let _ = mine.insert(f) }
+    for n in files { for m in p.nodes[n].tests { if is_foreign(m, mine, sets) { return true } } }
+    for f in maybe { for m in tests[f] { if is_foreign(m, mine, sets) { return true } } }
     false
+}
+
+/// Is this macro set in the PCH, but by none of the source's own headers?
+fn is_foreign(name: str, own: Set<u64>, sets: Map<str, Vec<u64>>) -> bool {
+    if sets.get_view_str(name) is .Some(by) { !(by.view_of().any { f => own.contains(f) }) } else { false }
 }
 
 /// Drops the sources that need a header no one has. The build must be about to
@@ -202,6 +232,18 @@ fn drop_missing(mut p: Plan, missing: Set<str>, mut why: Map<str, u64>) {
     }
     p.sources = move kept
     p.names.retain { n => !missing.contains(n) }
+}
+
+/// Drops the sources with a rare header that Clang's list doesn't have, after it
+/// stopped at an error. It may not have read all of the last one it lists.
+fn drop_unread(mut p: Plan, c: Chosen, t: Tree, mut why: Map<str, u64>) {
+    let last = if t.top.is_empty() { std.u64.MAX } else { t.top[t.top.len() - 1] }
+    let kept: Vec<Source> = []
+    for s in p.sources {
+        let unread = p.rare.view_of().any { n => s.maybe.contains(n) && (c.tops.lookup_str(n) ?? last) == last }
+        if unread { note(mut why, "has a header that doesn't work on its own", 1) } else { kept.push(s.clone()) }
+    }
+    p.sources = move kept
 }
 
 fn too_few(p: Plan, mut why: Map<str, u64>) -> bool {
@@ -302,6 +344,11 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
         let file = std.path.join(a.headers, "${p.group.key}.missing.h")
         std.sys.Fs.write_atomic(file, std.bytes.of_str(missing_probe(p.project.needed())).view_of())?
         probes.push(clang(p, p.project.system_flags, ["-w", "-E", "-P", "-x", "c++-header", file.clone()]))
+        // On its own, so that a rare header that doesn't work here only affects its
+        // sources. With -MG, Clang reads on after an include that doesn't exist.
+        let file = std.path.join(a.headers, "${p.group.key}.rare.h")
+        std.sys.Fs.write_atomic(file, std.bytes.of_str(probe(p.rare)).view_of())?
+        probes.push(clang(p, p.flags, ["-w", "-H", "-fshow-skipped-includes", "-M", "-MG", "-o", "/dev/null", "-x", "c++-header", file.clone()]))
     }
     let trees = Runner.run_all(probes, a.jobs)?
     let ready: Vec<Plan> = []
@@ -311,17 +358,24 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
     for p in move plans {
         remove_quiet(std.path.join(a.headers, "${p.group.key}.probe.h"))
         remove_quiet(std.path.join(a.headers, "${p.group.key}.missing.h"))
+        remove_quiet(std.path.join(a.headers, "${p.group.key}.rare.h"))
         let r = trees[i]
         let m = trees[i + 1]
-        i += 2
+        let rare = trees[i + 2]
+        i += 3
         if !r.ok() || !m.ok() {
             report.groups.push("${p.group.key}: can't read its headers: ${first_error(text_of(if r.ok() { m.err } else { r.err }))}")
             note(mut report.why, "the common headers don't work together", p.sources.len())
             continue
         }
+        if has_assertions(text_of(m.out)) {
+            note(mut report.why, "checks libstdc++'s assertions, whose messages a PCH changes", p.sources.len())
+            continue
+        }
         drop_missing(mut p, missing(text_of(m.out)), mut report.why)
-        let t = Tree.parse(text_of(r.err))
-        let c = choose(p.names, t, p.project)
+        let t = Tree.parse("${text_of(r.err)}\n${text_of(rare.err)}")
+        let c = choose(p.names, p.rare, t, p.project)
+        if !rare.ok() { drop_unread(mut p, c, t, mut report.why) }
         settle(mut p, c, t, mut report.why)
         if too_few(p, mut report.why) { continue }
         let file = std.path.join(a.headers, "${p.group.key}.h")

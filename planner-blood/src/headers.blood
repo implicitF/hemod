@@ -16,12 +16,16 @@ pub fn probe(names: Vec<str>) -> str {
     s
 }
 
-/// Prints a line for each header the system doesn't have.
+/// Prints a line for each header the system doesn't have, and one if libstdc++
+/// checks its assertions. Their messages contain function names, and Clang writes
+/// those differently after some headers, such as `<chrono>`.
 pub fn missing_probe(names: Vec<str>) -> str {
-    let s = ""
+    let s = "#if __has_include(<cstddef>)\n#include <cstddef>\n#endif\n#if defined _GLIBCXX_ASSERTIONS || defined _GLIBCXX_DEBUG\nhemod_assertions\n#endif\n"
     for n in names { s.push("#if !__has_include(<$n>)\nhemod_missing \"$n\"\n#endif\n") }
     s
 }
+
+pub fn has_assertions(output: str) -> bool { output.lines().any { l => l == "hemod_assertions" } }
 
 pub fn missing(output: str) -> Set<str> {
     let found = Set.new<str>()
@@ -95,7 +99,9 @@ pub struct Chosen {
 
 /// The candidates that may go in the PCH: system headers that lead to nothing
 /// from the project and to no header with side effects.
-pub fn choose(names: Vec<str>, t: Tree, p: Project) -> Chosen {
+/// `rare` are headers that only a few sources use. They come after the others in
+/// the tree.
+pub fn choose(names: Vec<str>, rare: Vec<str>, t: Tree, p: Project) -> Chosen {
     let c = Chosen { }
     let bad: Vec<bool> = [p.owns(f) || has_side_effects(f) for f in t.paths]
     let used: Vec<bool> = Vec.filled<bool>(t.paths.len(), false)
@@ -116,6 +122,13 @@ pub fn choose(names: Vec<str>, t: Tree, p: Project) -> Chosen {
             c.files.push(id)
         }
         c.names.push(n.clone())
+    }
+    for n in rare {
+        let at = next
+        while at < t.top.len() && !t.paths[t.top[at]].ends_with("/$n") { at += 1 }
+        if at == t.top.len() { continue }
+        c.tops.insert(n.clone(), t.top[at])
+        next = at + 1
     }
     c
 }
@@ -146,4 +159,11 @@ pub fn umbrella(names: Vec<str>) -> str {
 pub fn empty_source(c: Chosen) -> str {
     let tag = if c.qt_tag.is_empty() { "" } else { "#include \"${c.qt_tag}\"\n" }
     "${tag}int hemod_counter = __COUNTER__;\n"
+}
+
+/// Where these headers are in the tree.
+pub fn Chosen.tops_of(c: Chosen, headers: Set<str>) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for h in headers.items_view() { if c.tops.lookup_str(h) is .Some(id) { ids.push(id) } }
+    ids
 }

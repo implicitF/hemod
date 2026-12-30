@@ -148,8 +148,13 @@ fn Project.intern(mut p: Project, path: str) -> u64 {
 /// Moc output, included at the end of a source file. It only includes that file's own headers again.
 fn is_moc(name: str) -> bool { name.ends_with(".moc") || (base(name).starts_with("moc_") && name.ends_with(".cpp")) }
 
-/// Made from a .ui file. These only include Qt headers and set an include guard.
+/// Probably made from a .ui file. Those only include Qt headers and set an include guard.
 fn is_ui(name: str) -> bool { base(name).starts_with("ui_") && name.ends_with(".h") }
+
+/// Is this `ui_*.h` one of the project's own headers after all?
+fn Project.has_own_ui(p: Project, name: str, quoted: bool, from: str, mut cache: Cache) -> bool needs { std.sys.Fs } {
+    if p.resolve(name, quoted, from, mut cache) is .Ours { path } { !path.contains("_autogen/") } else { false }
+}
 
 fn is_config(name: str) -> bool { base(name).starts_with("config") && name.ends_with(".h") }
 
@@ -194,9 +199,9 @@ pub fn Project.read(mut p: Project, sources: Vec<str>, mut cache: Cache) needs {
                         if !is_moc(x.name) {
                             let quoted = x.kind == Kind.Quoted
                             // Whether such a file is there already depends on timing, so don't look.
-                            let later = !is_ui(x.name) && p.made.contains(base(x.name))
-                            if later { node.later = true }
-                            if later || is_ui(x.name) {
+                            let made = p.made.contains(base(x.name))
+                            if made && !is_ui(x.name) { node.later = true }
+                            if made || (is_ui(x.name) && !p.has_own_ui(x.name, quoted, path, mut cache)) {
                                 node.outside.push(Outside { name: x.name.clone(), known: false, plain: x.plain, braced: x.braced, at })
                             } else {
                                 let place = p.resolve(x.name, quoted, path, mut cache)
@@ -291,6 +296,13 @@ pub fn Project.system_headers(p: Project, n: u64) -> Set<str> {
     for m in p.reach(n, true) {
         for o in p.nodes[m].outside { if o.known && o.plain { let _ = found.insert_str_view(o.name) } }
     }
+    found
+}
+
+/// Every header this source may include from outside, whatever the macros are.
+pub fn Project.all_headers(p: Project, n: u64) -> Set<str> {
+    let found = Set.new<str>()
+    for m in p.reach(n, false) { for o in p.nodes[m].outside { if !is_ui(o.name) { let _ = found.insert_str_view(o.name) } } }
     found
 }
 

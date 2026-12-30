@@ -113,10 +113,14 @@ test "files the build makes count the same before and after they exist" {
     assert answer([(a.0.clone(), a.1.clone())], [], made)? == no
     assert answer([(a.0.clone(), a.1.clone()), ("gen.h", "")], [], made)? == no
     assert answer([("a.cpp", "#include <x>\n#include \"b.h\"\n"), ("b.h", "#ifdef A\n#include <d/gen.h>\n#endif\n")], [], made)? == no
-    // Made from .ui files: safe, and never looked into.
+    // Made from .ui files: safe, and not looked into.
     let u = ("a.cpp", "#include <x>\n#include \"ui_a.h\"\n")
     assert answer([(u.0.clone(), u.1.clone())], [], made)? == "x"
     assert answer([(u.0.clone(), u.1.clone()), ("ui_a.h", "#include <y>\n")], [], made)? == "x"
+    assert answer([(u.0.clone(), u.1.clone())], [], [])? == "x"
+    assert answer([(u.0.clone(), u.1.clone()), ("b_autogen/include/ui_a.h", "#include <y>\n")], ["-I/w/b_autogen/include"], [])? == "x"
+    // Written by hand.
+    assert answer([(u.0.clone(), u.1.clone()), ("ui_a.h", "#include <y>\n")], [], [])? == "x y"
 }
 
 test "headers that don't exist" {
