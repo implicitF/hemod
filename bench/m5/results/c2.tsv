@@ -17,3 +17,12 @@ kde-apps/kate-addons-26.08.3	4	clang	176999	-	176999	1404 0
 kde-apps/kate-addons-26.08.3	4	hemod	137323	104 of 287, 0 repeated	137323	1620 0
 kde-apps/kate-addons-26.08.3	4	hemod-p8	128097	137 of 287, 0 repeated	128097	1675 0
 kde-apps/kate-addons-26.08.3	4	hemod-p16	121136	167 of 287, 0 repeated	121136	2122 0
+kde-plasma/kdeplasma-addons-6.7.6	4	clang	192201	-	192201	875 0
+kde-plasma/kdeplasma-addons-6.7.6	4	hemod	185053	30 of 360, 0 repeated	185053	1156 0
+kde-plasma/kdeplasma-addons-6.7.6	4	hemod-p16	182550	40 of 360, 0 repeated	182550	1046 0
+kde-plasma/plasma-workspace-6.7.6-r1	4	clang	843213	-	843213	1775 0
+kde-plasma/plasma-workspace-6.7.6-r1	4	hemod	812812	66 of 1190, 0 repeated	812812	1805 0
+kde-plasma/plasma-workspace-6.7.6-r1	4	hemod-p16	823462	157 of 1190, 0 repeated	823462	2173 0
+kde-plasma/plasma-workspace-6.7.6-r1	4	clang	901266	-	901266	2021 0
+kde-plasma/plasma-workspace-6.7.6-r1	4	hemod-p16	792335	157 of 1190, 0 repeated	792335	2161 0
+kde-plasma/plasma-workspace-6.7.6-r1	4	hemod	816051	66 of 1190, 0 repeated	816051	1987 0
