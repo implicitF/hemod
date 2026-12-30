@@ -2,12 +2,14 @@
 
 use super::{base, from_dir, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
-/// One C++ compile. `out` is the object as Ninja names it.
+/// One C++ compile. `out` is the object as Ninja names it. Compiles share equal arguments:
+/// a large package has over two million of them, but only a few thousand different ones.
 #[derive(Debug)]
 pub struct Unit {
     pub dir: String,
-    pub argv: Vec<String>,
+    pub argv: Vec<Rc<str>>,
     pub out: String,
 }
 
@@ -81,16 +83,27 @@ pub fn split(line: &str) -> Option<Vec<String>> {
 /// `None` if it isn't the output of `ninja -t compdb`.
 pub fn units(compdb: &[u8], why: &mut Why) -> Option<Vec<Unit>> {
     let mut found = Vec::new();
-    for e in json::entries(compdb)? {
+    let mut unclear = 0;
+    let mut known: HashSet<Rc<str>> = HashSet::new();
+    let mut share = |word: String| match known.get(&*word) {
+        Some(same) => same.clone(),
+        None => {
+            let new: Rc<str> = word.into();
+            known.insert(new.clone());
+            new
+        }
+    };
+    json::entries(compdb, |e| {
         if base(e.command.split(' ').next().unwrap_or("")) != "hemocc++" {
-            continue;
+            return;
         }
         match split(&e.command) {
-            Some(argv) if argv.iter().any(|a| a == "-c") => found.push(Unit { dir: e.directory, argv, out: e.output }),
+            Some(argv) if argv.iter().any(|a| a == "-c") => found.push(Unit { dir: e.directory, argv: argv.into_iter().map(&mut share).collect(), out: e.output }),
             Some(_) => {}
-            None => why.note("needs a shell", 1),
+            None => unclear += 1,
         }
-    }
+    })?;
+    why.note("needs a shell", unclear);
     Some(found)
 }
 
@@ -156,7 +169,7 @@ pub fn group(units: &[Unit], keys: &str, why: &mut Why) -> Option<Vec<Group>> {
             continue;
         }
         let g = *at.entry(key).or_insert_with(|| {
-            groups.push(Group { key: key.into(), dir: unit.dir.clone(), argv: unit.argv.clone(), sources: vec![], objects: vec![] });
+            groups.push(Group { key: key.into(), dir: unit.dir.clone(), argv: unit.argv.iter().map(|a| a.to_string()).collect(), sources: vec![], objects: vec![] });
             groups.len() - 1
         });
         groups[g].objects.push((rest.into(), unit.out.clone()));

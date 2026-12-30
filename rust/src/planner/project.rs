@@ -62,6 +62,9 @@ pub struct Project {
     quote_dirs: Vec<String>,
     angle_dirs: Vec<String>,
     after_dirs: Vec<String>,
+    /// The cache's numbers for `quote_dirs` and `angle_dirs`.
+    quote_ids: Vec<usize>,
+    angle_ids: Vec<usize>,
     /// The group's flags without the project's directories.
     pub system_flags: Vec<String>,
     /// Paths and names of everything the build makes.
@@ -80,6 +83,12 @@ pub struct Scanned {
 #[derive(Default)]
 pub struct Cache {
     files: HashMap<String, bool>,
+    /// A number for each include directory.
+    dirs: HashMap<String, usize>,
+    /// For each name that is included, whether it is in the directory with that number.
+    /// A large project has hundreds of directories and looks through them for every include,
+    /// and making all those paths took most of the planner's time.
+    names: HashMap<String, Vec<Option<bool>>>,
     scans: HashMap<String, Option<Rc<Scanned>>>,
     /// How many files to read at once.
     jobs: usize,
@@ -97,6 +106,32 @@ impl Cache {
         let there = sys.stat(path).ok().flatten().is_some_and(|s| !s.is_dir);
         self.files.insert(path.into(), there);
         there
+    }
+
+    fn number(&mut self, dir: &str) -> usize {
+        let next = self.dirs.len();
+        *self.dirs.entry(dir.into()).or_insert(next)
+    }
+
+    /// Goes through directories, given with their numbers, and returns the first path that is a file.
+    fn first_file<'a>(&mut self, sys: &dyn System, name: &str, dirs: impl Iterator<Item = (usize, &'a String)>) -> Option<String> {
+        let mut known = self.names.remove(name).unwrap_or_default();
+        known.resize(known.len().max(self.dirs.len()), None);
+        let mut found = None;
+        for (id, dir) in dirs {
+            if known[id] == Some(false) {
+                continue;
+            }
+            let path = from_dir(dir, name);
+            let there = self.is_file(sys, &path);
+            known[id] = Some(there);
+            if there {
+                found = Some(path);
+                break;
+            }
+        }
+        self.names.insert(name.into(), known);
+        found
     }
 
     /// Reads all of these that it doesn't know yet, several at once.
@@ -202,13 +237,11 @@ impl Project {
     }
 
     fn resolve(&self, sys: &dyn System, name: &str, quoted: bool, from: &str, cache: &mut Cache) -> Place {
-        let near = quoted.then(|| parent(from)).into_iter();
-        let quote_dirs = self.quote_dirs.iter().filter(|_| quoted);
-        for dir in near.chain(quote_dirs.chain(&self.angle_dirs).map(String::as_str)) {
-            let path = from_dir(dir, name);
-            if cache.is_file(sys, &path) {
-                return if self.owns(&path) { Place::Ours(path) } else { Place::Elsewhere };
-            }
+        let near = quoted.then(|| from_dir(parent(from), name)).filter(|path| cache.is_file(sys, path));
+        let quote_dirs = self.quote_ids.iter().copied().zip(&self.quote_dirs).filter(|_| quoted);
+        let dirs = quote_dirs.chain(self.angle_ids.iter().copied().zip(&self.angle_dirs));
+        if let Some(path) = near.or_else(|| cache.first_file(sys, name, dirs)) {
+            return if self.owns(&path) { Place::Ours(path) } else { Place::Elsewhere };
         }
         let after = self.after_dirs.iter().map(|d| from_dir(d, name)).any(|path| self.owns(&path) && cache.is_file(sys, &path));
         if after { Place::Unsure } else { Place::Unknown }
@@ -233,6 +266,8 @@ impl Project {
         for s in sources {
             self.intern(s);
         }
+        self.quote_ids = self.quote_dirs.iter().map(|d| cache.number(d)).collect();
+        self.angle_ids = self.angle_dirs.iter().map(|d| cache.number(d)).collect();
         let mut n = 0;
         while n < self.nodes.len() {
             if !cache.scans.contains_key(&self.nodes[n].path) {
@@ -444,6 +479,32 @@ mod tests {
         let outside = [source, ("../o/opts.h", ""), ("inc/opts.h", "#include <wrong>\n")];
         assert_eq!(answer(&outside, &["-I/o", "-I../inc"], &[]), "opts.h x");
         assert_eq!(answer(&outside, &["-I../inc", "-I/o"], &[]), "wrong x");
+    }
+
+    #[test]
+    fn a_files_own_directory_comes_first() {
+        let files = [("a.cpp", "#include \"s/b.h\"\n"), ("s/b.h", "#include \"o.h\"\n"), ("s/o.h", "#include <right>\n"), ("inc/o.h", "#include <wrong>\n"), ("o.h", "#include <wrong>\n")];
+        assert_eq!(answer(&files, &["-iquote../inc", "-I../inc", "-I.."], &[]), "right");
+        // But only for "NAME".
+        let files = [("a.cpp", "#include <o.h>\n"), ("o.h", "#include <wrong>\n"), ("inc/o.h", "#include <right>\n")];
+        assert_eq!(answer(&files, &["-iquote..", "-I../inc"], &[]), "right");
+    }
+
+    #[test]
+    fn the_same_name_again_leads_to_the_same_file() {
+        let files = [("a.cpp", "#include <o.h>\n#include \"o.h\"\n"), ("z.cpp", "#include \"s/b.h\"\n"), ("s/b.h", "#include <o.h>\n#include \"p.h\"\n"), ("two/o.h", "#include <x>\n"), ("three/o.h", "#include <wrong>\n"), ("q/p.h", "#include <y>\n")];
+        let p = project(&files, &["-iquote../q", "-I../one", "-I../two", "-I../three"], &[]);
+        assert!(p.system_headers(0) == HashSet::from(["x".into()]) && p.system_headers(1) == HashSet::from(["x".into(), "y".into()]));
+        // Two groups with other directories share what is known about each.
+        let w: World = world(&[]);
+        files.iter().for_each(|(path, text)| w.put(&from_dir("/w", path), text));
+        let mut cache = Cache::new(1);
+        for (flags, expected) in [(["-I../two", "-I../three"], "x"), (["-I../three", "-I../two"], "wrong"), (["-I../one", "-I../two"], "x")] {
+            let mut p = Project::new("/w", "/w", Rc::default());
+            p.add_dirs("/w/build", &flags.map(String::from));
+            p.read(&w, &["/w/a.cpp".to_string()], &mut cache);
+            assert_eq!(p.system_headers(0), HashSet::from([expected.into()]), "{flags:?}");
+        }
     }
 
     #[test]

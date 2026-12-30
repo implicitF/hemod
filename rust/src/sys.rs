@@ -14,6 +14,7 @@ extern "C" {
     fn memfd_create(name: *const c_char, flags: c_uint) -> c_int;
     fn syscall(number: std::ffi::c_long, ...) -> std::ffi::c_long;
     fn poll(fds: *mut PollFd, n: std::ffi::c_ulong, ms: c_int) -> c_int;
+    fn kill(pid: c_int, signal: c_int) -> c_int;
 }
 
 #[repr(C)]
@@ -76,6 +77,13 @@ pub fn wait_for(pid: u32, limit: Duration) -> Option<()> {
             return Some(());
         }
     }
+}
+
+/// Ends all processes in the group that this child process leads.
+pub fn kill_group(leader: u32) {
+    const SIGKILL: c_int = 9;
+    // SAFETY: it only sends a signal. The child wasn't waited for, so the number is still its own.
+    unsafe { kill(-(leader as c_int), SIGKILL) };
 }
 
 /// The error in words, as `strerror` gives it.

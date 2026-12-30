@@ -411,6 +411,7 @@ mod tests {
             ("# \\\n include <a>\n#define \\\r\n X 1\n", "A:a M:X"),
             ("#define X \\\n#include <no>\n#include <a>\n", "M:X A:a"),
             ("// comment \\\n#include <no>\n#include <a>\n", "A:a"),
+            ("// comment \\\r\n#include <no>\r\n#include <a>\r\n", "A:a"),
         ]);
     }
 
@@ -422,6 +423,7 @@ mod tests {
             ("#define X /* a\n b */ 1\n#include <a>\n", "M:X A:a"),
             ("int a; /* \n */ #include <no>\n#include <a>", "A:a"),
             ("auto s = \"/*\"; // \"\n#include <a>\n", "A:a"),
+            ("#define X \"/*\"\n#define Y '\"' /* ' */\n#include <a> // see /*\n#include <b>\n", "M:X M:Y A:a A:b"),
             ("auto s = R\"x(\n#include <no>\n)\" \n)x\";\n#include <a>\n", "A:a"),
             ("auto s = u8R\"(\n#define A\n)\";", ""),
             ("int n = 1'000'000; char c = '\"';\n#include <a>\n", "A:a"),
@@ -449,6 +451,7 @@ mod tests {
             ("#ifndef NDEBUG\n#define NDEBUG\n#endif\n#include <cassert>\n", "M?:NDEBUG A:cassert"),
             ("#ifndef NDEBUG\n#define NDEBUG\n#endif\nint x;\n", "M?:NDEBUG"),
             ("#ifndef A\n#define A\n#include <a>\n#else\n#include <b>\n#endif\n", "M?:A A?:a A?:b"),
+            ("#ifndef A\n#define A\n#include <a>\n#elif B\n#include <b>\n#endif\n", "M?:A A?:a A?:b"),
             ("#ifndef A\n#include <a>\n#define A\n#endif\n", "A?:a M?:A"),
             ("#pragma once\n#include <a>\n", "A:a"),
         ]);
@@ -464,6 +467,7 @@ mod tests {
             ("  /* */ %: include <a>\n", "O:"),
             ("int a = b %c; f(\"%:\"); x %:y\n#include <a>\n", "A:a"),
             ("??=define A\n#include <a>\n", "O: A:a"),
+            ("// a ??/\n#include <a>\n", "O: A:a"),
             // A byte order mark.
             ("\u{feff}#define A\n#include <a>\n", "M:A A:a"),
             ("\u{feff}#ifndef G\n#define G\n#include <a>\n#endif\n", "G:G A:a"),

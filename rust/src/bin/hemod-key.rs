@@ -43,20 +43,13 @@ impl Input {
     fn read() -> Result<Input> {
         let mut data = Vec::new();
         match std::io::stdin().read_to_end(&mut data) {
-            Ok(_) if !data.last().is_some_and(|&c| c != 0) => {
-                data.pop();
-                Ok(Input(data))
-            }
+            Ok(_) if !data.last().is_some_and(|&c| c != 0) => Ok(Input(data)),
             _ => Err("hemod-key: can't read the list of compiles".into()),
         }
     }
 
     fn strings(&self) -> impl Iterator<Item = &[u8]> {
-        let mut all = self.0.split(|&c| c == 0);
-        if self.0.is_empty() {
-            all.next();
-        }
-        all
+        self.0.strip_suffix(b"\0").into_iter().flat_map(|all| all.split(|&c| c == 0))
     }
 }
 
@@ -153,7 +146,8 @@ fn main() -> ExitCode {
         [b"--reads", given, real, now] => read_lists(given, real, now),
         _ => one(&args),
     };
-    match answer.map(|out| std::io::stdout().write_all(&out)) {
+    let mut stdout = std::io::stdout().lock();
+    match answer.map(|out| stdout.write_all(&out).and_then(|()| stdout.flush())) {
         Ok(Ok(())) => ExitCode::SUCCESS,
         Ok(Err(_)) => ExitCode::from(2),
         Err(why) => {

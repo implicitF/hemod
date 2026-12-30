@@ -170,6 +170,7 @@ index a.cpp; HEMOD_DIR=d HEMOD_REAL_CC=$W/logs "$BIN/hemocc" -O2 -c a.cpp -o a.o
 rm d/index; HEMOD_DIR=d $H -c a.cpp -o a.o; is "no index: works" "$? $(uses)" "0 0"
 index a.cpp; out=$(FAILPCH=1 HEMOD_DIR=d $H -c a.cpp -o a.o 2>&1); is "a compile that fails with the PCH runs again without it" "$? $(uses) [$out] $(cmp plain.o a.o && echo same)" "0 1 [] same"
 is "... and is noted" "$(cat d/failed)" "a.cpp"$'\t'"error: only with the PCH"
+index a.cpp; mkdir d/failed; out=$(FAILPCH=1 HEMOD_DIR=d $H -c a.cpp -o a.o 2>&1); is "... or not, without a word about it" "$? [$out] $(cmp plain.o a.o && echo same)" "0 [] same"; rmdir d/failed
 index broken.cpp; echo 'int x = "";' > broken.cpp; out=$(HEMOD_DIR=d $H -c broken.cpp -o b.o 2>&1); is "a real error is shown once, with its exit status" "$? $(grep -c 'error: cannot init' <<<"$out")" "1 1"
 index a.cpp; printf '#include <vector>\n#warning look\nint w;\n' > warn.cpp; index warn.cpp; has "warnings are passed on" "$(HEMOD_DIR=d $H -c warn.cpp -o w.o 2>&1)" "warning: look"
 index a.cpp; rm -f a.o; ( KILLME=TERM HEMOD_DIR=d $H -c a.cpp -o a.o ) 2>/dev/null; is "a killed compile isn't repeated" "$? $(test -e a.o || echo none)" "143 none"

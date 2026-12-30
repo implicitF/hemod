@@ -101,6 +101,9 @@ for i in range(rounds):
         compare("hemod-key", ["-C", "d", "--", *c])
         compare("hemod-key", c)
 compare("hemod-key", ["--batch"], stdin=batch([["hemocc++", "-c", "a.cpp"]], ["d"]) * 3)  # relative
+for data in [b"", b"\0", b"\0\0", b"/\0", b"/\x000\0", b"\x000\0", b"/\x000\0\0"]:
+    for args in [["--batch"], ["--reads", "/a", "/a", "/a"]]:
+        compare("hemod-key", args, stdin=data)
 for args in [[], ["--"], ["--flags"], ["-C"], ["-C", "/"], ["--batch", "x"], ["--reads"], ["--reads", "/a", "/b"], ["--flags", "--"], ["-C", "/", "-C", "/", "--", "hemocc++"], ["--flags", "--flags", "--", "x"]]:
     compare("hemod-key", args)
 

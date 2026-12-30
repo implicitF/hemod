@@ -7,9 +7,10 @@ use crate::sys;
 use std::fs::File;
 use std::io::{Read, Seek, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::process::{Command, Stdio};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// One command. The environment is ours, plus `env` and without HEMOD_DIR: hemocc++ would
 /// look for the index there, and wait for this planner to end. CCACHE_NODISABLE is left out
@@ -73,6 +74,14 @@ pub fn in_parallel<T: Sync, R: Send>(items: &[T], jobs: usize, f: impl Fn(&T) ->
     });
     all.sort_by_key(|(i, _)| *i);
     all.into_iter().map(|(_, r)| r).collect()
+}
+
+/// Waits until this program has ended, or the time is over, on a kernel that can't tell when it does.
+fn look_until(child: &mut Child, end: Instant) -> std::io::Result<()> {
+    while child.try_wait()?.is_none() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
 }
 
 /// The real system.
@@ -143,10 +152,15 @@ impl System for Host {
         let mut command = Command::new(name);
         command.args(&r.argv[1..]).current_dir(&r.cwd).env_remove("HEMOD_DIR").env_remove("CCACHE_NODISABLE").envs(r.env.iter().copied());
         command.stdin(at(name, input())?).stdout(at(name, out.try_clone())?).stderr(at(name, err.try_clone())?);
-        let mut child = at(name, command.spawn())?;
-        let known = sys::wait_for(child.id(), self.limit);
-        if known.is_some() && at(name, child.try_wait())?.is_none() {
-            at(name, child.kill())?; // it took too long
+        // Is it the program that is missing, or the directory?
+        let failed = |e| at(&r.cwd, std::fs::metadata(format!("{}/.", r.cwd))).err().unwrap_or(IoError::new(name, sys::describe(&e)));
+        let mut child = command.process_group(0).spawn().map_err(failed)?;
+        let end = Instant::now() + self.limit;
+        if sys::wait_for(child.id(), self.limit).is_none() {
+            at(name, look_until(&mut child, end))?;
+        }
+        if at(name, child.try_wait())?.is_none() {
+            sys::kill_group(child.id()); // it took too long
         }
         let status = at(name, child.wait())?;
         let mut answer = Answer { ok: status.success(), ..Answer::default() };
@@ -173,20 +187,40 @@ mod tests {
         assert!(!Host::default().run(&sh("kill -9 $$", b"")).unwrap().ok);
         let missing = Request { argv: vec!["hemod-no-such-program".into()], cwd: "/".into(), ..Request::default() };
         assert_eq!(Host::default().run(&missing).err().unwrap(), IoError::new("hemod-no-such-program", "No such file or directory"));
+        let nowhere = Request { cwd: "/no/dir".into(), ..sh("", b"") };
+        assert_eq!(Host::default().run(&nowhere).err().unwrap(), IoError::new("/no/dir", "No such file or directory"));
     }
 
     #[test]
     fn much_output_and_a_process_that_stays() {
-        let a = Host::default().run(&sh("head -c 3000000 /dev/zero; sleep 5 & exit 0", b"")).unwrap();
-        assert!(a.ok && a.out.len() == 3_000_000);
+        let start = Instant::now();
+        let a = Host::default().run(&sh("head -c 3000000 /dev/zero; sleep 9 & exit 0", b"")).unwrap();
+        assert!(a.ok && a.out.len() == 3_000_000 && start.elapsed() < Duration::from_secs(5));
     }
 
     #[test]
     fn one_that_never_ends_is_stopped() {
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         let slow = Host { limit: Duration::from_millis(200) };
         assert!(!slow.run(&sh("exec sleep 20", b"")).unwrap().ok);
         assert!(slow.run_all(&[sh("exec sleep 20", b""), sh("exit 0", b"")], 2).unwrap().iter().map(|a| a.ok).eq([false, true]));
+        // Also what it has started itself.
+        let a = slow.run(&sh("sleep 20 & echo $!; wait", b"")).unwrap();
+        let left = format!("/proc/{}/stat", String::from_utf8_lossy(&a.out).trim());
+        while std::fs::read_to_string(&left).is_ok_and(|s| !s.contains(") Z ")) {
+            assert!(start.elapsed() < Duration::from_secs(10));
+        }
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn looking_now_and_then() {
+        let start = Instant::now();
+        let mut child = Command::new("sleep").arg("20").spawn().unwrap();
+        look_until(&mut child, start + Duration::from_millis(50)).unwrap();
+        assert!(child.try_wait().unwrap().is_none() && start.elapsed() >= Duration::from_millis(50));
+        child.kill().unwrap();
+        look_until(&mut child, start + Duration::from_secs(20)).unwrap();
         assert!(start.elapsed() < Duration::from_secs(10));
     }
 

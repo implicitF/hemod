@@ -158,7 +158,7 @@ fn look_up(dir: &[u8], k: &Key) -> Option<Entry> {
 /// for good.
 fn wait_for_plan(dir: &[u8]) {
     const LONGEST_WAIT: c_uint = 120; // seconds
-    const O_DIRECTORY: c_int = if cfg!(any(target_arch = "aarch64", target_arch = "arm")) { 0o40000 } else { 0o200000 };
+    const O_DIRECTORY: c_int = if cfg!(target_arch = "aarch64") { 0o40000 } else { 0o200000 };
     const LOCK_SH: c_int = 1;
     const LOCK_NB: c_int = 4;
     const SIGALRM: c_int = 14;
@@ -195,9 +195,10 @@ fn note_failure(dir: &[u8], source: &[u8], errors: &File) {
     let n = errors.read_at(&mut text, 0).unwrap_or(0);
     let error = sys::find(&text[..n], 0, b"error: ").map_or(&b""[..], |at| text[at..n].split(|&c| c == b'\n').next().unwrap_or(b""));
     let line = [source, b"\t", &error[..error.len().min(500)], b"\n"].concat();
-    let file = File::options().append(true).create(true).mode(0o600).open(path(&[dir, b"/failed"].concat()));
-    if let Some(e) = file.and_then(|mut f| f.write_all(&line)).err() {
-        say(format!("hemocc++: note_failure: {}", sys::describe(&e)));
+    if let Ok(mut f) = File::options().append(true).create(true).mode(0o600).open(path(&[dir, b"/failed"].concat())) {
+        if let Err(e) = f.write_all(&line) {
+            say(format!("hemocc++: note_failure: {}", sys::describe(&e)));
+        }
     }
 }
 

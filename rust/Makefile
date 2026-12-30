@@ -11,7 +11,7 @@ all: $(ALL)
 $(B)/.built: Cargo.toml Cargo.lock $(shell find src -name '*.rs') Makefile
 	$(CARGO) build --release --offline --locked --quiet --target-dir target
 	mkdir -p $(B)
-	cp target/release/hemocc target/release/hemod-key target/release/hemod-plan $(B)/
+	cp --remove-destination target/release/hemocc target/release/hemod-key target/release/hemod-plan $(B)/
 	ln -sf hemocc $(B)/hemocc++ # one program; it looks at the name it was called by
 	touch $@
 

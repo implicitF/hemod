@@ -13,10 +13,10 @@ struct Reader<'a> {
     at: usize,
 }
 
-/// `None` if it isn't such a list, or not all of it.
-pub fn entries(data: &[u8]) -> Option<Vec<Entry>> {
+/// Hands over one entry after another, because all of them can be over 100 MB. `None` if it
+/// isn't such a list, or not all of it, which may only show after some entries.
+pub fn entries(data: &[u8], mut each: impl FnMut(Entry)) -> Option<()> {
     let mut r = Reader { text: std::str::from_utf8(data).ok()?, at: 0 };
-    let mut all = Vec::new();
     r.list(b'[', b']', |r| {
         let [mut directory, mut command, mut output] = [None, None, None];
         r.list(b'{', b'}', |r| {
@@ -30,10 +30,10 @@ pub fn entries(data: &[u8]) -> Option<Vec<Entry>> {
             };
             place.replace(r.string()?).is_none().then_some(()) // twice would be odd
         })?;
-        all.push(Entry { directory: directory?, command: command?, output: output? });
+        each(Entry { directory: directory?, command: command?, output: output? });
         Some(())
     })?;
-    (r.next() == 0 && r.at == r.text.len()).then_some(all)
+    (r.next() == 0 && r.at == r.text.len()).then_some(())
 }
 
 impl Reader<'_> {
@@ -146,15 +146,21 @@ impl Reader<'_> {
 mod tests {
     use super::*;
 
+    fn all(text: &str) -> Option<Vec<Entry>> {
+        let mut all = Vec::new();
+        entries(text.as_bytes(), |e| all.push(e))?;
+        Some(all)
+    }
+
     fn commands(text: &str) -> Option<Vec<String>> {
-        Some(entries(text.as_bytes())?.into_iter().map(|e| e.command).collect())
+        Some(all(text)?.into_iter().map(|e| e.command).collect())
     }
 
     #[test]
     fn what_ninja_prints() {
         let text = "[\n  {\n    \"directory\": \"/b\",\n    \"command\": \"c++ -DX=\\\"\\u0041\\n\\/\\ud83d\\ude00\\\"\",\n    \"file\": \"a.cpp\",\n    \"output\": \"a.o\"\n  }\n]\n";
-        assert_eq!(entries(text.as_bytes()).unwrap(), [Entry { directory: "/b".into(), command: "c++ -DX=\"A\n/😀\"".into(), output: "a.o".into() }]);
-        assert_eq!(entries(b"[\n]\n").unwrap(), []);
+        assert_eq!(all(text).unwrap(), [Entry { directory: "/b".into(), command: "c++ -DX=\"A\n/😀\"".into(), output: "a.o".into() }]);
+        assert_eq!(all("[\n]\n").unwrap(), []);
     }
 
     #[test]
