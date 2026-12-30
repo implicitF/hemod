@@ -28,7 +28,7 @@
 | **2 or 4 cores with two threads each, and 8 GB,** on the same computer | The target, repeatable while developing | With 2 cores, all seven packages that were also measured on the laptop get faster, by 1.11x to 2.17x. With 4 cores, `karchive` breaks even. |
 | **A ThinkPad T480**, 4 cores with 8 threads | The numbers that count | All seven packages measured get faster, by 1.07x to 2.27x. |
 
-The laptop gains more than the 9950X3D with the same number of cores, in each of the seven packages. Its cores are about four times slower, so everything that a PCH saves is worth more. Milestone 5 has the details.
+The laptop gains more than the 9950X3D with the same number of cores, in each of the seven packages. A build takes about four times as long there, but preparing the PCH only about three times in packages with one PCH, so it weighs less. Milestone 5 has the details.
 
 ### What It Needs to Run
 
@@ -181,7 +181,7 @@ A comparison only says something about the exact input it was made with. In test
 * **Files that the build itself makes** aren't in it, because they may not exist yet when the planner runs. That is a gap, see below.
 * **A record fits one system, not one kind of system.** An update of Clang, GCC, glibc, the kernel headers or Qt makes it stale, and so does another processor with `-march=native`. Other installed packages are enough, too: the virtual system of Milestone 4 has the same builds of Clang, glibc and Qt as the one that made the records, but no `dev-cpp/tbb`. libstdc++ reads TBB's headers if they are there, although nothing depends on them, so every KDE record was stale. That is right, because the compiles do read something else. The ones in `verified/` are examples of what was compared for this project. `tests/compare-package.sh --record` makes one for yours.
 * **A record has to be usable:** `tests/compare-package.sh` configures the package once more, without its fixed build date, and only keeps the record if that build would accept it. A package that writes the time into a header can't have one.
-* **Cost:** the check adds about 20 ms to the planner's 1.7 s for `kwidgetsaddons`, because it runs next to the search for headers. A stale record is noticed after 0.2 s, before any PCH is built.
+* **Cost:** on the 9950X3D, the check adds about 20 ms to the planner's 1.7 s for `kwidgetsaddons`, because it runs next to the search for headers. A stale record is noticed after 0.2 s, before any PCH is built. On a T480 that takes 0.8 s.
 
 **Known gaps:** in these cases a record is still accepted, although a compile reads something that was never compared. All four were reproduced with small projects, on one computer, and in each the object came out different without a message. The first two need a new format for records, and the second one for the index as well, so they should be closed before the port to Rust.
 * **A new header can hide an old one** ([#35](https://github.com/implicitF/hemod/issues/35)). If an update adds a header with the same name to a directory that Clang searches earlier, the compile reads that one, while the planner still finds the old file unchanged. For headers in a PCH it does notice, because Clang lists what it read. `__has_include` of a file that didn't exist is the same case. *Fix:* also record where the includes that the planner looks up anyway lead to. That leaves open a `__has_include` that includes nothing, and includes that depend on the project's own macros.
@@ -427,13 +427,13 @@ Relaxing the first two was tried and gains almost nothing, because most of those
 | `kdeplasma-addons` | | | | | 192 s, 185 s | 1.04x | | 1.01x |
 | `plasma-workspace` | | | 431 s, 414 s | 1.04x | 872 s, 814 s | 1.07x | | 1.04x |
 
-The first seven are medians of two rounds, which differ by at most 2%, and by 5% for `karchive` on the 9950X3D. `kdeplasma-addons` was built once. So was `plasma-workspace` with 4 cores, and twice with 2, where Clang alone took 843 s and 901 s. So its gain is hardly more than the difference between two builds.
+The first seven are medians of two rounds, which differ by at most 2%, and by 5% for `karchive` on the 9950X3D. `kdeplasma-addons` was built once. So was `plasma-workspace` with 4 cores, and twice with 2, where Clang alone took 843 s and 901 s. Its builds had no warm-up round, and Clang alone always came first, which may favour `hemod` a little. So its gain is hardly more than the difference between two builds.
 
 * **The T480** has an i7-8650U with 8 MB of L3 cache, Gentoo, and the same versions of Clang and of the packages, built with `-march=native`. It was plugged in and otherwise idle. It isn't a stock one: it has the cooler with two heat pipes from the model with an NVIDIA chip, without that chip in use, and a PTM7950 thermal pad. It didn't get hotter than 79 °C. A stock one may slow down when it is hot, and wasn't measured.
 * **Sharing cores helps `hemod`.** Every package that was also measured with `-j8` on all cores does better with 8 threads on 4 cores. The compiles get slower, and the PCH saves a part of each.
 * **Small packages lose little or nothing** ([#26](https://github.com/implicitF/hemod/issues/26)): the smallest one measured, with 7 compiles that use a PCH, breaks even with 4 cores of the 9950X3D, and wins with 2 and on the T480. Packages with 4 to 6 weren't measured, and may lose a little.
 * **Memory was never short.** On the 9950X3D, where it was measured, no build used more than 3.4 GB, PCHs included, or had to wait for memory, not even `kate-addons` with 4 threads and only 4 GB. In small packages `hemod` often needs less than Clang alone, because each compile does.
-* **The comparison pays off after the fifth build:** on the T480, `tests/compare-package.sh` took 6:21 minutes for `kwidgetsaddons`, and each later build of the same version saves 78 s. Besides the two builds, it configures three times and compiles each source with a PCH twice more to compare the calls. All of its 15 checks passed there, and every object and installed file was the same.
+* **The comparison pays off after the fifth build at best:** on the T480, `tests/compare-package.sh` took 6:21 minutes for `kwidgetsaddons`, and each later build of the same version saves 78 s. No other package measured saves more, and `karchive` saves 1.5 s, so it never makes up for its comparison in practice. All these builds have to happen before an update of Clang, GCC, glibc or Qt makes the record stale. So for a package that is built once or twice per version, a record made on the same computer costs more than it saves. Besides the two builds, it configures three times and compiles each source with a PCH twice more to compare the calls. All of its 15 checks passed there, and every object and installed file was the same.
 
 **How it was limited:** `bench/m5/limited.sh`, with a systemd scope for memory (and at most 2 GB of swap) and `taskset` for the cores, because without root rights systemd ignores `AllowedCPUs` here. Two more things are different from `systemd-run --scope -p AllowedCPUs=0-3 -p MemoryMax=8G`:
 * On the 9950X3D, processors 0 to 3 are four cores with one thread each. The second threads are 16 to 31. So the tests ran on 8 to 11 with 24 to 27, which are 4 cores with both threads, or half of them. They belong to the half of the processor with the smaller L3 cache, 32 MB instead of 96.
@@ -467,9 +467,9 @@ Neither the cache nor the speed of the cores can be reduced this way. The T480 s
 Seconds of the planner and of Clang are processor time. Next to the build, the planner takes longer, because the compiles want the same cores: 4.9 s for `kwidgetsaddons` with 8 threads, 7.4 s with 4, and 12.1 s on the T480.
 
 **Where the Rust port pays off:**
-* **In what it needs to run.** That is the main reason: no AVX2, a compiler that Gentoo has as a package, and no language that calls itself early pre-alpha.
-* **Hardly in time.** Clang takes 96 to 98% of the processor time on the 9950X3D, about three quarters of it to build the PCHs. If the planner itself took none at all, `kwidgetsaddons` would save 0.04 of 16.9 s, and 0.22 of 61.2 s on the T480.
-* **Maybe in the checksums.** A record has those of Clang's own programs, 242 MB together. The T480's processor has no instructions for SHA-256, so each planner run spends 0.5 s on them, more than on its own work for small packages. The 9950X3D needs 0.1 s. A faster checksum would change the format of the records, so it belongs to the changes before the port.
+* **In what it needs to run.** That is the main reason: a compiler that Gentoo has as a package, no language that calls itself early pre-alpha, and no AVX2. The T440p and T480 have AVX2, and Blood can already build a planner without it (section 1), so for them it is about the first two.
+* **Hardly in time.** Without a record to check, Clang takes 96 to 98% of the processor time on the 9950X3D, about three quarters of it to build the PCHs. With one, as in every real build, it takes 84 to 96% on the T480, where checksums are most of the rest. If the planner itself took no time at all, `kwidgetsaddons` would save 0.22 of 61.2 s there. The port doesn't make comparisons cheaper either.
+* **Not in the checksums.** A record has those of Clang's own programs, 242 MB together. The T480's processor has no instructions for SHA-256 and takes 0.5 s for them, where the 9950X3D takes 0.1 s. `sha256sum` does that next to the search for headers, so another checksum would save less than that, and would need a new format.
 * **In very large packages,** but so far that is only `digikam`, which fails the comparison and may not use `hemod`. There the planner itself takes a third of the whole run and 400 MB, as much as the largest Clang, and Clang's part is 83 to 87%. In `plasma-workspace`, the largest package that may use it, 125 MB is no problem with 8 GB.
 * **More speed has to come from elsewhere:** from smaller PCHs, or from more of them where a package has many groups of files.
 
@@ -480,14 +480,14 @@ Seconds of the planner and of Clang are processor time. Next to the build, the p
 | `baloo` | 4 threads, 8 GB | 4 (one per job), 6 | 63, 74 of 146 | 1.37x, 1.43x |
 | `kdeplasma-addons` | 4 threads, 8 GB | 4 (one per job), 6 | 30, 40 of 360 | 1.04x, 1.05x |
 | `plasma-workspace` | 4 threads, 8 GB | 4 (one per job), 14 | 66, 157 of 1,190 | 1.04x, 1.02x |
-| | the same, in reverse order | 4 (one per job), 14 | 66, 157 | 1.10x, 1.14x |
+| | again, with 14 before 4 | 4 (one per job), 14 | 66, 157 | 1.10x, 1.14x |
 | | 8 threads, 8 GB | 7 (at most one per job), 21 | 108, 186 | 1.04x, 1.06x |
 | `kate-addons`, may not use `hemod` | 4 threads, 8 GB | 4 (one per job), 8, 14 | 104, 137, 167 of 287 | 1.29x, 1.38x, 1.46x |
 | | 4 threads, 4 GB | 4 (one per job), 14 | 104, 167 | 1.30x, 1.46x |
 | | 8 threads, 8 GB | 8 (one per job), 14 | 137, 167 | 1.36x, 1.43x |
 
 * **Memory isn't what limits it.** Even with 4 GB, no build had to wait for memory.
-* **`kate-addons` gains clearly,** but its files don't come out the same, so it may not use `hemod` (see [PACKAGES.md](PACKAGES.md)).
+* **`kate-addons` gains clearly,** also with 4 threads without a warm-up round, but its files don't come out the same, so it may not use `hemod` (see [PACKAGES.md](PACKAGES.md)).
 * **Of the packages that may, only four ever get more than 4 PCHs:** `plasma-workspace` 21, `kwin` 7, `kdeplasma-addons` and `baloo` 6. `baloo` gains 4%. In `plasma-workspace` the result depends on the order of the builds. More PCHs also make every compile wait longer at the start: with 4 threads, the planner takes 16 s for 14 PCHs, and 6 s for 4.
 * **Decision: it stays at one PCH per job.** If more large packages pass the comparison later, the number of files in a group would be a better measure than the number of jobs ([#40](https://github.com/implicitF/hemod/issues/40)).
 

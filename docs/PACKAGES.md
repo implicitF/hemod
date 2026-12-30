@@ -42,7 +42,7 @@ The more compiles share a precompiled header, the more likely it pays off. With 
 
 ## With 8 jobs
 
-The same processor with 8 jobs instead of 32, as a first hint for machines with fewer cores. Their cores are also slower, and that isn't measured yet.
+The same processor with 8 jobs instead of 32, as a first hint for machines with fewer cores. Their cores are also slower. Milestone 5 in [PLAN.md](PLAN.md#milestone-5-target-hardware-and-rust-port) has times from a ThinkPad T480.
 
 | Package | Compiles with a PCH | Clang | With `hemod` | Speedup | With 32 jobs |
 |---|---|---|---|---|---|

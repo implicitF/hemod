@@ -33,7 +33,7 @@ Compile and install phases together, including everything `hemod` adds, with Cla
 | `kcodecs` 6.32.0 | 11 of 35 | 25.5 s | 21.0 s | **1.21x** | 1.29x | 0.65x |
 | `karchive` 6.32.0 | 7 of 18 | 23.3 s | 21.7 s | **1.07x** | 1.11x | 0.72x |
 
-Even the smallest package gets faster there. Very large ones gain little if their files have few headers in common: `plasma-workspace` only got about 1.04x on 4 of the Ryzen's cores, which is hardly more than two builds differ anyway. This T480 has a better cooler than a normal one, so another may get slower when it is hot. [The plan](docs/PLAN.md#milestone-5-target-hardware-and-rust-port) has all numbers with few cores.
+Even the smallest one measured gets faster there, but packages with only 4 to 6 such files may not. Very large ones gain little if their files have few headers in common: `plasma-workspace` only got about 1.04x on 4 of the Ryzen's cores, which is hardly more than two builds differ anyway. This T480 has a better cooler than a normal one, so another may get slower when it is hot. [The plan](docs/PLAN.md#milestone-5-target-hardware-and-rust-port) has all numbers with few cores.
 
 **With 32 jobs**, the baseline that every change is checked against, `hemod` has it hardest. Preparing the headers usually takes one to three seconds even with that many cores, and small packages are built by then. Of 51 packages that were timed and come out identical, 16 get at least 5% faster, most of them with 65 or more files that share a header. `kimageannotator` is the best with 1.66x. 21 get at least 5% slower.
 
@@ -77,9 +77,9 @@ So far `hemod` has only been installed in a virtual Gentoo system, where `tests/
    tests/compare-package.sh --record /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
    ```
 
-   This takes longer than two builds, so it only pays off for a version that you build several times. On the T480 it took over 6 minutes for `kwidgetsaddons`, which has to be built five more times to make up for it.
+   This takes longer than two builds, so it only pays off for a version that you build several times. On the T480 it took over 6 minutes for `kwidgetsaddons`, which has to be built five more times to make up for it, all before an update of Clang, GCC, glibc or Qt makes the record stale. Other packages need more.
 
-   If it passes, the record is in `verified/CATEGORY/PACKAGE-VERSION.txt`. If it doesn't, leave the package alone. Then see whether it is any faster, with `bench/m4/bench.sh` and the same file: small packages often aren't.
+   If it passes, the record is in `verified/CATEGORY/PACKAGE-VERSION.txt`. If it doesn't, leave the package alone. Then see whether it is any faster, with `JOBS=$(nproc) bench/m4/bench.sh` and the same file: small packages often aren't.
 2. Install `hemod` to `/usr/local` with `make`, and then `make install` as root.
 3. Turn it on for that package, as root:
 
@@ -120,7 +120,7 @@ tests/compare-package.sh FILE.ebuild   # a whole package, with and without hemod
 
 ## Repeat the benchmarks
 
-They need Gentoo, Clang, the package's build dependencies, and its source tarball already downloaded. They run as a normal user, install nothing and don't touch `/etc/portage`. Use an idle machine.
+They need Gentoo, Clang, the package's build dependencies, and its source tarball already downloaded. They run as a normal user, install nothing and don't touch `/etc/portage`. Use an idle machine. Without `JOBS`, they use 32 jobs.
 
 ```sh
 bench/m4/bench.sh -v "gcc clang hemod" /var/db/repos/gentoo/kde-frameworks/kwidgetsaddons/kwidgetsaddons-6.32.0.ebuild
