@@ -92,6 +92,21 @@ warn: hemod:   c
 warn: hemod: compare the package with hemod's tests/compare-package.sh --record, and copy the new record there."
 planner; printf '#!/bin/bash\necho "crash: SIGILL"; kill -ILL $$\n' > "$U/plan"; is "a planner that this processor can't run: the build goes on, and says why" "$(p) $(ls "$U/shm" | wc -l)" "info: hemod: crash: SIGILL 0"
 planner; mkdir "$U/t/hemod-headers"; touch "$U/t/hemod-headers/k.h"; is "stale or without a record after an attempt that had one: warns about its objects" "$(p | grep -c "earlier attempt")$(VERIFIED= p | grep -c "earlier attempt")" 11
+s=$(printf '%064d' 1) t=$(printf '%064d' 2)
+# what a compile read, as hemocc++ writes it, and what the hook says about it
+changed() { planner; printf '#!/bin/bash\nprintf "../a.cpp\\n%s" > "$2/changed"; echo "6 of 6"\n' "$1" > "$U/plan"; mkdir -p "$U/v/cat"; printf "x\nlock       2\nfile       $s /usr/in.h\nread       $s /usr/a b.h\nread       $s WORK/a.cpp\nmade       $s WORK/b/x.moc\nend        4\n" > "$U/v/cat/pkg-1.0-r1.txt"; VERIFIED=$U/v p | sed -n 's/^warn: hemod:   //p'; }
+is "a compile that read something else: says what" "$(changed "$s WORK/a.cpp\\n$t WORK/b/x.moc\\n- /usr/a b.h\\n- /usr/new.h\\n$t WORK/new.h\\n")" $'WORK/b/x.moc changed\n/usr/new.h wasn\'t read then\nWORK/new.h wasn\'t read then'
+is "... also if it only read fewer files" "$(changed "$s WORK/a.cpp\\n")" "other files of those in the record"
+changed "" > "$W/none.out"; is "... or if hemod couldn't tell what it read" "$(changed "")" "a file that hemod can't find again, or that is behind a linked directory and \"..\""
+is "... and which compile, and that the package has to be compared again" "$(VERIFIED=$U/v p | grep -c "^warn: hemod: \.\./a.cpp read something else than when cat/pkg-1.0-r1 was compared\|^warn: hemod: compare the package with") $(head -1 "$U/t/hemod-changed.log")" "2 ../a.cpp"
+
+echo "other computers"
+for f in distcc distcc-pump icecream; do planner; is "FEATURES has $f: no PCH, and it says so" "$(FEATURES="ccache $f sandbox" p) $(find "$U/shm" "$U/t" -name "hemod*" | wc -l)" "warn: hemod: no precompiled headers, because $f can compile on other computers, and those don't have them 0"; done
+for f in distcc icecc; do planner; mkdir "$U/bin"; printf '#!/bin/bash\n' > "$U/bin/$f"; chmod +x "$U/bin/$f"; ln -s $f "$U/bin/clang++"; has "$f in front of the compiler in PATH: the same" "$(PATH=$U/bin:$PATH p)" "because $f can compile on other computers"; done
+planner; mkdir "$U"/{bin,bin2}; for f in ccache distcc; do printf '#!/bin/bash\n' > "$U/bin/$f"; done; chmod +x "$U"/bin/*; ln -s ../bin/distcc "$U/bin2/clang++"; ln -s ccache "$U/bin/clang++"
+has "distcc behind ccache: the same" "$(PATH=$U/bin:$U/bin2:$PATH p)" "because distcc can compile on other computers"
+rm "$U/bin/clang++"; mkdir "$U/bin3"; printf '#!/bin/bash\n' > "$U/bin3/clang++"; chmod +x "$U/bin3/clang++"; planner; no "distcc behind the compiler that is used: no such message" grep -q "other computers" <<<"$(PATH=$U/bin3:$U/bin2:$PATH p)"
+planner; no "neither of them: no such message" grep -q "other computers" <<<"$(FEATURES="ccache nodistcc" p)"
 
 echo "ebuild runs"
 scratch_portage
@@ -158,7 +173,7 @@ is "two builds at once: nothing left in /dev/shm" "$(left two)" 0
 echo "with the planner"
 objects() { (cd "$W/$1/portage/test-hemod/nin-1/image/usr/share/hemodtest" && sha256sum *.o); }
 is "Ninja package: succeeds" "$(rc nin)" 0
-has "Ninja package: has an index and a PCH" "$(log nin)" "after: KEY.pch index planning"
+has "Ninja package: has an index and a PCH" "$(log nin)" "after: KEY.pch KEY.pch.d index planning"
 has "Ninja package: says how it went" "$(log nin)" "hemod: 6 of 6 C++ compiles can use a PCH"
 has "Ninja package: src_install compiles nothing again" "$(log nin | tail -30)" "ninja: no work to do."
 has "Ninja package: the planner is not a child of the build's shell" "$(log nin)" "children=[]"
@@ -173,7 +188,7 @@ has "no record: says so" "$(log norecord)" "because there is no record of test-h
 has "a user's patch: no PCH, because that source was never compared" "$(rc patched) $(log patched)" "hemod:   WORK/a.cpp changed"
 for n in stale norecord patched; do has "$n: nothing but the lock was ever in /dev/shm" "$(log $n)" "after: $([[ $n == norecord ]] || echo planning)"; no "$n: no PCH" grep -q "after:.*pch" "$W/$n/log"; done
 is "... and nothing is left there" "$(left patched)" 0
-has "a slow planner: the compiles wait for it" "$(log slowplan)" "after: KEY.pch index planning"
+has "a slow planner: the compiles wait for it" "$(log slowplan)" "after: KEY.pch KEY.pch.d index planning"
 has "a planner that fails: says so" "$(log badplan)" "hemod: hemod-plan: on purpose"
 has "PCHs that don't work: says so" "$(log badpch)" "hemod: 6 compiles failed with a PCH, and were repeated without it."
 is "PCHs that don't work: each is listed with its error" "$(grep -c "error: " "$(t badpch nin)/hemod-failed.log")" 6

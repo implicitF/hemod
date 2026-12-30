@@ -53,8 +53,19 @@ fn command(name: str) -> str { "{\"directory\": \"/w/b\", \"command\": \"/bin/he
 
 const CC1: str = "clang version 23.1.6\nTarget: x86_64-pc-linux-gnu\n \"/llvm/clang-23\" \"-cc1\" \"-O2\" \"-source-date-epoch\" \"5\" \"-I\" \"/w/src\" \"-o\" \"/dev/null\" \"-x\" \"c++\" \"/dev/null\"\n"
 /// The record of that plan, with checksums from another program.
-const RECORD: str = "lock       1\ncompiler   clang version 23.1.6\nprogram    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /llvm/clang-23\nprogram    bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb /llvm/lib/libclang-cpp.so.23.1\npch        6 sources, 2 headers, 4 files\nargs       -cc1 -O2 -I WORK/src -x c++\nheader     QList\nheader     QString\nsource     WORK/src/a.cpp\nsource     WORK/src/b.cpp\nsource     WORK/src/c.cpp\nsource     WORK/src/d.cpp\nsource     WORK/src/e.cpp\nsource     WORK/src/f.cpp\nfile       e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 /etc/forced.h\nfile       2f3884745b2f399d2a9824808c733f0cde408b6c8fa8d2090d67c44f1e132b73 /i/QList\nfile       2f3884745b2f399d2a9824808c733f0cde408b6c8fa8d2090d67c44f1e132b73 /i/QString\nfile       d1a9c85e96e72e5a8fbb10342f7cb9b0314667412b8231b0f0139467da5d0618 /i/q.h\nread       e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 /i/more.h\nread       b88e48bf4435f92091b384b3137e6ba0489c3521a639ede3c8f621e26787795b WORK/b/config-x.h\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/a.cpp\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/b.cpp\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/c.cpp\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/d.cpp\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/e.cpp\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/f.cpp\nend        25\n"
+const RECORD: str = "lock       2\ncompiler   clang version 23.1.6\nprogram    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa /llvm/clang-23\nprogram    bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb /llvm/lib/libclang-cpp.so.23.1\npch        6 sources, 2 headers, 4 files\nargs       -cc1 -O2 -I WORK/src -x c++\nheader     QList\nheader     QString\nsource     1111111111111111111111111111111111111111111111111111111111111111 WORK/src/a.cpp\nsource     2222222222222222222222222222222222222222222222222222222222222222 WORK/src/b.cpp\nsource     3333333333333333333333333333333333333333333333333333333333333333 WORK/src/c.cpp\nsource     4444444444444444444444444444444444444444444444444444444444444444 WORK/src/d.cpp\nsource     5555555555555555555555555555555555555555555555555555555555555555 WORK/src/e.cpp\nsource     6666666666666666666666666666666666666666666666666666666666666666 WORK/src/f.cpp\nfile       e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 /etc/forced.h\nfile       2f3884745b2f399d2a9824808c733f0cde408b6c8fa8d2090d67c44f1e132b73 /i/QList\nfile       2f3884745b2f399d2a9824808c733f0cde408b6c8fa8d2090d67c44f1e132b73 /i/QString\nfile       d1a9c85e96e72e5a8fbb10342f7cb9b0314667412b8231b0f0139467da5d0618 /i/q.h\nread       e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 /i/more.h\nread       b88e48bf4435f92091b384b3137e6ba0489c3521a639ede3c8f621e26787795b WORK/b/config-x.h\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/a.cpp\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/b.cpp\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/c.cpp\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/d.cpp\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/e.cpp\nread       bccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/f.cpp\nmade       eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee WORK/b/not-there.h\nmade       dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd WORK/b/x_autogen/ui_x.h\nend        27\n"
 const LIST: str = "/shm/hemod-1/K1.pch: /t/headers/K1.h /i/QList /i/q.h \\\n  /i/QString /etc/forced.h\n"
+
+/// What `hemod-key --reads` says about these sources: two files that are there before the
+/// build, two that it makes, and one from outside.
+fn reads_text() -> str {
+    let s = ""
+    for n in ["a", "b", "c", "d", "e", "f"] {
+        s.push("${sum_of(n.byte(0) - 'a' + '1')}\n- /i/more.h\n${sum_of('d')} WORK/b/x_autogen/ui_x.h\n${sum_of('e')} WORK/b/not-there.h\n")
+        s.push("b88e48bf4435f92091b384b3137e6ba0489c3521a639ede3c8f621e26787795b WORK/b/config-x.h\nbccb4caecb63dc7ab666d6166a8cc0dd0e6a8fcd7aa9fd06381226aa13174578 WORK/src/$n.cpp\n")
+    }
+    s
+}
 
 fn sum_of(c: u8) -> str {
     let s = ""
@@ -72,6 +83,7 @@ fn rules() -> Vec<Rule> {
         Rule { has: "ninja -t targets all", out: "a.o: CXX\n" },
         Rule { has: "/bin/hemod-key --batch", out: "${std.text.join(keys, "\n")}\n" },
         Rule { has: "/bin/hemod-key --flags", out: "-O2\0-I/w/src\0" },
+        Rule { has: "/bin/hemod-key --reads /w /w /built", out: reads_text() },
         Rule { has: "-###", err: CC1 },
         Rule { has: "ldd /llvm/clang-23", out: "\tlibclang-cpp.so.23.1 => /llvm/bin/../lib/libclang-cpp.so.23.1 (0x1)\n\tlibc.so.6 => /lib/libc.so.6 (0x2)\n" },
         Rule { has: "sha256sum -- /llvm/clang-23 /llvm/lib/libclang-cpp.so.23.1", out: "${sum_of('a')}  /llvm/clang-23\n${sum_of('b')}  /llvm/lib/libclang-cpp.so.23.1\n" },
@@ -84,12 +96,13 @@ fn rules() -> Vec<Rule> {
     ]
 }
 
-fn args() -> Args { Args { dir: "/shm/hemod-1", headers: "/t/headers", work: "/w", build_dir: ["/w/b"], jobs: 4, pchs: 0, record: "", write_record: "", no_record: true, deps: "" } }
+fn args() -> Args { Args { dir: "/shm/hemod-1", headers: "/t/headers", work: "/w", build_dir: ["/w/b"], jobs: 4, pchs: 0, record: "", write_record: "", no_record: true, deps: "", built: "" } }
 fn writing() -> Args {
     let a = args()
     a.no_record = false
     a.write_record = "/t/record"
     a.deps = "/t/deps"
+    a.built = "/built"
     a
 }
 fn checking() -> Args {
@@ -134,8 +147,8 @@ test "a whole plan" {
         let r = plan(args())?
         assert r.compiles == 7 && r.planned == 5 && r.pchs == 1 && r.bytes == PCH_SIZE
         assert why_text(r.why) == "1 a project header sets a macro that the PCH's headers use, 1 too few similar compiles"
-        assert std.sys.Fs.read_text("/shm/hemod-1/index")? == "hemod-index-1\nK1\t/w/src/a.cpp\nK1\t/w/src/b.cpp\nK1\t/w/src/c.cpp\nK1\t/w/src/d.cpp\nK1\t/w/src/e.cpp\n"
-        assert listed()? == "K1.pch:$PCH_SIZE index:94"
+        assert std.sys.Fs.read_text("/shm/hemod-1/index")? == "hemod-index-2\nwork\t/w\t/w\nK1\t/w/src/a.cpp\t-\nK1\t/w/src/b.cpp\t-\nK1\t/w/src/c.cpp\t-\nK1\t/w/src/d.cpp\t-\nK1\t/w/src/e.cpp\t-\n"
+        assert listed()? == "K1.pch:$PCH_SIZE index:115"
         // The umbrella header has to outlive the PCH directory. The probes are gone.
         assert std.sys.Fs.read_text("/t/headers/K1.h")? == "#include <QList>\n#include <QString>\n"
         assert std.sys.Fs.list("/t/headers")?.len() == 1
@@ -152,7 +165,7 @@ test "a source that two targets compile with the same flags counts twice" {
         world()?
         let r = plan(args())?
         assert r.compiles == 7 && r.planned == 5
-        assert std.sys.Fs.read_text("/shm/hemod-1/index")? == "hemod-index-1\nK1\t/w/src/a.cpp\nK1\t/w/src/b.cpp\nK1\t/w/src/c.cpp\nK1\t/w/src/d.cpp\n"
+        assert std.sys.Fs.read_text("/shm/hemod-1/index")? == "hemod-index-2\nwork\t/w\t/w\nK1\t/w/src/a.cpp\t-\nK1\t/w/src/b.cpp\t-\nK1\t/w/src/c.cpp\t-\nK1\t/w/src/d.cpp\t-\n"
     }
 }
 
@@ -171,7 +184,7 @@ fn outcome() -> str needs { Runner, std.sys.Fs } fails { std.sys.IoError } {
 
 test "every program can fail" {
     let cases: Vec<(str, Rule, str)> = [
-        ("", Rule { has: "nothing" }, "6 K1.pch:3000 index:110"),
+        ("", Rule { has: "nothing" }, "6 K1.pch:3000 index:133"),
         ("ninja -t compdb", Rule { has: "compdb", code: 1 }, "0 "),
         ("ninja -t compdb", Rule { has: "compdb", out: "not json" }, "0 "),
         ("ninja -t compdb", Rule { has: "compdb", out: "[]" }, "0 "),
@@ -181,18 +194,18 @@ test "every program can fail" {
         ("/bin/hemod-key --batch", Rule { has: "no such program" }, "io "),
         ("/bin/hemod-key --flags", Rule { has: "--flags", code: 2 }, "key "),
         ("/bin/hemod-key --flags", Rule { has: "--flags", out: "-O2\0-ggdb3\0" }, "0 "), // debug info
-        ("/bin/hemod-key --flags", Rule { has: "--flags", out: "-O2\0-g0\0" }, "6 K1.pch:3000 index:110"),
+        ("/bin/hemod-key --flags", Rule { has: "--flags", out: "-O2\0-g0\0" }, "6 K1.pch:3000 index:133"),
         ("-fshow-skipped-includes", Rule { has: "-H", code: 1, err: "x: error: no\n" }, "0 "),
         ("-E -P", Rule { has: "-E -P", code: 1 }, "0 "),
         ("-E -P", Rule { has: "-E -P", out: "int x;\nhemod_assertions\n" }, "0 "),
-        ("nothing", Rule { has: "K1.rare.h", code: 1, err: "x: error: no\n" }, "6 K1.pch:3000 index:110"),
+        ("nothing", Rule { has: "K1.rare.h", code: 1, err: "x: error: no\n" }, "6 K1.pch:3000 index:133"),
         ("touch -d @1 -- /t/headers/K1.h", Rule { has: "touch", code: 1 }, "io "),
         ("-fno-pch-timestamp", Rule { has: "-fno-pch-timestamp", code: 1, writes: 10 }, "0 "), // half a PCH is removed
         ("-fno-pch-timestamp", Rule { has: "-fno-pch-timestamp" }, "0 "), // says it worked, but wrote nothing
         ("-include-pch /shm/hemod-1/K1.pch -c /t/headers/K1.empty.cpp", Rule { has: "-include-pch", writes: 91 }, "0 "), // the PCH adds code
         ("-include-pch /shm/hemod-1/K1.pch -c /t/headers/K1.empty.cpp", Rule { has: "-include-pch", code: 1, writes: 90 }, "0 "),
         ("-c /t/headers/K1.empty.cpp", Rule { has: "-O2 -I/w/src -w -c", code: 1 }, "0 "),
-        ("ninja -t targets all", Rule { has: "targets", out: "../src/a.cpp: X\n" }, "5 K1.pch:3000 index:94"), // the build makes a.cpp
+        ("ninja -t targets all", Rule { has: "targets", out: "../src/a.cpp: X\n" }, "5 K1.pch:3000 index:115"), // the build makes a.cpp
         ("-E -P", Rule { has: "-E -P", out: "hemod_missing \"QList\"\n" }, "0 "), // every source needs it
     ]
     for c in cases {
@@ -277,8 +290,9 @@ fn survives(a: Args, f: std.sim.SimFsFaults) -> bool needs { Runner, std.sys.Fs,
     std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
     if std.sys.Fs.exists("/shm/hemod-1/index")? {
         let index = text_of(std.sys.Fs.read("/shm/hemod-1/index")?)
-        assert index.starts_with("hemod-index-1\nK1\t") && index.ends_with(".cpp\n")
-        assert index.lines().len() == planned + 1
+        assert index.starts_with("hemod-index-2\nwork\t/w\t/w\nK1\t") && index.ends_with(if a.no_record { ".cpp\t-\n" } else { "${sum_of('6')}\n" })
+        assert index.lines().len() == planned + 2
+        if !a.no_record { assert text_of(std.sys.Fs.read("/shm/hemod-1/K1.pch.d")?) == LIST }
         assert std.sys.Fs.stat("/shm/hemod-1/K1.pch")?.len == PCH_SIZE
     } else {
         assert planned == 0
@@ -298,7 +312,7 @@ test "a disk error at any point" {
     let kinds: [str; 4] = ["writes", "names", "reads", "short writes"]
     for mode in [args(), writing(), checking()] { for kind in kinds {
         let failed: u64 = 0
-        for k in 1..160 {
+        for k in 1..180 {
             let f = match kind {
                 "writes" => std.sim.SimFsFaults { eio_at: k, space: 0 },
                 "names" => std.sim.SimFsFaults { eio_at: 0, space: 0, meta_eio_at: k },
@@ -307,8 +321,8 @@ test "a disk error at any point" {
             }
             provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(rules()) } { if !survives(mode, f)? { failed += 1 } }
         }
-        let _ = dbg("$kind: $failed of 159 stopped the plan")
-        assert failed > 0 && failed < 159
+        let _ = dbg("$kind: $failed of 179 stopped the plan")
+        assert failed > 0 && failed < 179
     } }
 }
 
@@ -343,13 +357,13 @@ test "writing a record, and planning with it" {
         world()?
         assert plan(writing())?.planned == 6
         assert std.sys.Fs.read_text("/t/record")? == RECORD
-        assert listed()? == "K1.pch:$PCH_SIZE index:110"
+        assert listed()? == "K1.pch:$PCH_SIZE K1.pch.d:${LIST.len()} index:511"
     }
     provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(rules()) } {
         world()?
         let r = checked()?
         assert r.planned == 6 && r.stale.is_empty()
-        assert listed()? == "K1.pch:$PCH_SIZE index:110"
+        assert listed()? == "K1.pch:$PCH_SIZE K1.pch.d:${LIST.len()} index:511"
     }
 }
 
@@ -383,7 +397,9 @@ test "exactly one way to handle records" {
         both.no_record = true
         let undocumented = writing()
         undocumented.deps = ""
-        for a in [none, both, undocumented] { assert (try plan(a)) is .Err(PlanError.NoRecord) }
+        let nowhere = writing()
+        nowhere.built = ""
+        for a in [none, both, undocumented, nowhere] { assert (try plan(a)) is .Err(PlanError.NoRecord) }
         assert Log.calls().is_empty()
     }
 }
@@ -408,14 +424,16 @@ test "anything that isn't as in the record" {
         ("-fshow-skipped-includes", Rule { has: "-fshow-skipped-includes", err: ". /i/QList\n.. /i/q.h\n" }, "", "", "other headers in a PCH (gone: QString)"),
         ("-fshow-skipped-includes", Rule { has: "-H", code: 1, err: "x: error: no\n" }, "", "", "no PCH any more for WORK/src/a.cpp, WORK/src/b.cpp, WORK/src/c.cpp, and 3 more"),
         ("nothing", same.clone(), "/t/record", "", "the record has no lock"),
-        ("nothing", same.clone(), "/t/record", RECORD.replace("lock       1", "lock       2"), "the record was made by another version of hemod"),
-        ("nothing", same.clone(), "/t/record", RECORD.replace("end        25\n", ""), "the record isn't complete"),
+        ("nothing", same.clone(), "/t/record", RECORD.replace("lock       2", "lock       1"), "the record was made by another version of hemod"),
+        ("nothing", same.clone(), "/t/record", RECORD.replace("end        27\n", ""), "the record isn't complete"),
         ("nothing", same.clone(), "/t/record", RECORD.replace("header     QString\n", ""), "the record isn't complete"),
         ("nothing", same.clone(), "/t/record", "$RECORD$RECORD", "the record isn't complete"),
         ("nothing", same.clone(), "/t/record", RECORD.replace("pch     ", "junk    "), "line 5 of the record is damaged"),
         ("nothing", same.clone(), "/t/record", RECORD.replace("args       ", ""), "line 6 of the record is damaged"),
         ("nothing", same.clone(), "/t/record", RECORD.replace("args       ", "args\u{20AC}\u{20AC}\u{20AC} "), "line 6 of the record is damaged"),
         ("nothing", same.clone(), "/t/record", RECORD.replace("read       ", "read       x"), "line 19 of the record is damaged"),
+        ("nothing", same.clone(), "/t/record", RECORD.replace("source     ${sum_of('1')}", "source     -"), "line 9 of the record is damaged"),
+        ("nothing", same.clone(), "/t/record", RECORD.replace("source     ${sum_of('1')} ", "source     "), "line 9 of the record is damaged"),
     ]
     for c in cases {
         provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(with_rule(c.0, c.1)) } {
@@ -466,6 +484,11 @@ test "a record isn't made from an accident" {
         ("-c /t/headers/K1.empty.cpp", Rule { has: "-O2 -I/w/src -w -c", code: 1 }, "a PCH couldn't be tested"),
         ("sha256sum -- /llvm/clang-23 /llvm/lib/libclang-cpp.so.23.1", Rule { has: "sha256sum", code: 1 }, "Clang's own files can't be read"),
         ("-###", Rule { has: "-###", err: "gcc version 16\n" }, "can't tell which Clang this is"),
+        ("/bin/hemod-key --reads /w /w /built", Rule { has: "--reads", code: 2, err: "hemod-key: can't read /w/x\n" }, "hemod-key: can't read /w/x"),
+        ("/bin/hemod-key --reads /w /w /built", Rule { has: "--reads", out: "${sum_of('1')}\n" }, "hemod-key gave another number of answers"),
+        ("/bin/hemod-key --reads /w /w /built", Rule { has: "--reads", out: "${reads_text()}${sum_of('1')}\n" }, "hemod-key gave another number of answers"),
+        ("/bin/hemod-key --reads /w /w /built", Rule { has: "--reads", out: reads_text().replace("- /i/more.h", "- /i/gone.h") }, "a compile read /i/gone.h, which is gone"),
+        ("/bin/hemod-key --batch", Rule { has: "--batch", out: "K1\t/w/src/a.cpp\nK1\t/w/src/b.cpp\nK1\t/w/src/c.cpp\nK1\t/w/src/d.cpp\nK1\t/w/src/d.cpp\nK1\t/w/src/f.cpp\nK2\t/w/src/alone.cpp\n" }, "two compiles of WORK/src/d.cpp with the same flags read other files"),
     ]
     for c in cases {
         provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(with_rule(c.0, c.1)) } {

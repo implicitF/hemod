@@ -37,7 +37,7 @@ B=$W/tmp/portage/$CAT/$PF draft=$C/verified/$CAT/$PF.txt
 
 # build VARIANT NAME: leaves the build in $B, and its checksums in $W/NAME.sums
 build() {
-	{ with "$1" clean configure && { [[ $1 != hemod ]] || write_record "$draft" || touch "$W/norecord"; } && with "$1" compile && touch "$W/compiled" && with "$1" install; } > "$W/$2.log" 2>&1 || { tail -40 "$W/$2.log"; echo "$2 build failed"; exit 1; }
+	{ with "$1" clean configure && { [[ $1 != hemod ]] || write_record "$draft" "$W/clang" || touch "$W/norecord"; } && with "$1" compile && touch "$W/compiled" && with "$1" install; } > "$W/$2.log" 2>&1 || { tail -40 "$W/$2.log"; echo "$2 build failed"; exit 1; }
 	( cd "$B" && find work image -type f \( -path 'image/*' -o -name '*.o' -o -name '*.so*' \) -print0 | sort -z | xargs -0 sha256sum -z | tr '\0' '\n'
 	  find image -printf '%y %m %l  links and permissions of %p\n' | sort
 	  # Static libraries also store timestamps, so compare what is in them.
@@ -57,7 +57,7 @@ only_id() {
 mkdir "$W/tmp"
 build clang clang; save_deps "$B"; mv "$B" "$W/clang"; s1=$SECONDS
 build hemod hemod; s2=$SECONDS
-cp "$B/temp/hemod-plan.log" "$W/plan" 2>/dev/null; cp "$B/temp/hemod-failed.log" "$W/failed" 2>/dev/null; sort -u "$B/temp/hemod-used.log" > "$W/used" 2>/dev/null
+cp "$B/temp/hemod-plan.log" "$W/plan" 2>/dev/null; cp "$B/temp/hemod-failed.log" "$W/failed" 2>/dev/null; cp "$B/temp/hemod-changed.log" "$W/changed" 2>/dev/null; sort -u "$B/temp/hemod-used.log" > "$W/used" 2>/dev/null
 
 planned=0 calls="none, no PCH was used"
 if [[ -s $W/plan ]]; then
@@ -80,7 +80,8 @@ exports=$("$ROOT/tests/symbols.py" exports "$W/clang/image" "$W/hemod/image"); e
 
 objects=$(grep -c '\.o$' "$W/hemod.sums") installed=$(grep -c '^[0-9a-f]*  image/' "$W/hemod.sums")
 echo "$CAT/$PF: $objects objects, $installed installed files, ${s1}s and $((s2 - s1))s"
-[[ ! -s $W/plan ]] || { cut -c1-300 "$W/plan"; no "no compile had to be repeated" test -s "$W/failed"; [[ ! -s $W/failed ]] || cut -c1-400 "$W/failed" | head -5; }
+[[ ! -s $W/plan ]] || { cut -c1-300 "$W/plan"; no "no compile had to be repeated" test -s "$W/failed"; [[ ! -s $W/failed ]] || cut -c1-400 "$W/failed" | head -5
+	no "every compile with a PCH read the same files as without" test -e "$W/changed"; [[ ! -e $W/changed ]] || grep "hemod:   " "$W/hemod.log" | head -5; }
 no "the planner could write a record" test -e "$W/norecord"; [[ ! -e $W/norecord ]] || tail -3 "$W/draft/log"
 no "... and the build found everything as in it" grep "^  stale: " "$W/plan"
 [[ ! -e $W/fresh.plan ]] || is "... and so does a build at another time" "$(grep "^  stale: " "$W/fresh.plan"; read -r n _ < "$W/fresh.plan"; echo "$n")" "$planned"
@@ -120,7 +121,7 @@ if [[ $record ]]; then
 			echo "package    $CAT/$PF"
 			echo "result     pass"
 			echo "date       $(date -u +%F)"
-			echo "hemod      ${HEMOD_COMMIT:-$(git -C "$ROOT" describe --always --dirty --abbrev=12 2>/dev/null)}"
+			echo "hemod      ${HEMOD_COMMIT:-$(git -C "$ROOT" describe --always --abbrev=12 2>/dev/null)$(git -C "$ROOT" diff --quiet HEAD -- . ':!verified' 2>/dev/null || echo -dirty)}" # records don't count
 			echo "clang      $(clang++ -dumpversion), libstdc++ from GCC $(clang++ -v 2>&1 | sed -n 's/^Selected GCC.*\///p')"
 			echo "flags      $(info CXXFLAGS)"
 			use=${use% }; echo "use        ${use:-none}"

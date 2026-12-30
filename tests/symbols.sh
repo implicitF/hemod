@@ -34,7 +34,7 @@ printf '#include <vector>\ntemplate <class T, class = void> struct Has { static 
 out=$(check visible.cpp); has "a template that asks what is visible" "$out" "rc 1"; has "... shows the text that changed" "$out" 'c"yes\00"'
 check plain.cpp > /dev/null; sed -i 's/^build e.o.*//' p/b/build.ninja; out=$("$ROOT/tests/symbols.py" calls "$SHM/p" p/b; echo "rc $?")
 has "a compile it can't find" "$out" "e.cpp: not found in the build directories"; has "... fails" "$out" "rc 1"
-rm -f "$SHM/p/index"; echo hemod-index-1 > "$SHM/p/index"; has "an empty index fails" "$("$ROOT/tests/symbols.py" calls "$SHM/p" p/b; echo "rc $?")" "rc 1"
+rm -f "$SHM/p/index"; printf 'hemod-index-2\nwork\t/w\t/w\n' > "$SHM/p/index"; has "an empty index fails" "$("$ROOT/tests/symbols.py" calls "$SHM/p" p/b; echo "rc $?")" "rc 1"
 
 ir() { python3 - "$ROOT/tests" "$1" "$2" <<'P'
 import sys

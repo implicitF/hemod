@@ -38,27 +38,26 @@ test "lists of files" {
     assert dependencies("", "/").is_empty()
     let ok = ", deps mtime 5 (VALID)\n"
     let text = "build-dir /w/x\nx_autogen/deps: #deps 2$ok    ../a.cpp\n    /bin/cmake\n\na.o: #deps 2$ok    ../a.cpp\n    /i/1.h\n\nz.o: #deps 2$ok    ../a.cpp\n    /i/2.h\n\nother/a.o: #deps 2$ok    ../a.cpp\n    /i/4.h\nold.o: #deps 1, deps mtime 5 (STALE)\n    ../old.cpp\nbuild-dir /w/y\na.o: #deps 2$ok    ../a.cpp\n    /i/3.h"
-    let planned = Set.new<str>()
-    for p in ["/w/x\na.o", "/w/x\nother/a.o", "/w/x\nold.o", "/w/y\nnone.o"] { let _ = planned.insert(p.clone()) }
-    let found = files_read(text, mut planned)
-    // Both objects of one source, and nothing that only other steps read.
-    assert found.len() == 3 && found.contains("/w/a.cpp") && found.contains("/i/1.h") && found.contains("/i/4.h")
-    assert planned.len() == 2 && planned.contains("/w/x\nold.o") && planned.contains("/w/y\nnone.o")
-    let last = Set.new<str>()
-    let _ = last.insert("/w/y\na.o".clone())
-    assert files_read(text, mut last).contains("/i/3.h") && last.is_empty() // the last entry has no empty line after it
+    let found = files_read(text)
+    // Two objects of one source, and one of the same name in another directory.
+    assert (found.lookup_str("/w/x\na.o") ?? []) == ["/w/a.cpp", "/i/1.h"] && (found.lookup_str("/w/x\nother/a.o") ?? []) == ["/w/a.cpp", "/i/4.h"]
+    assert (found.lookup_str("/w/y\na.o") ?? []) == ["/w/a.cpp", "/i/3.h"] // the last entry has no empty line after it
+    assert found.lookup_str("/w/x\nold.o") is .None && found.lookup_str("/w/y\nnone.o") is .None
 }
 
 test "a record comes back as it was" {
     let sum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     let a = pch("-cc1 -O2", ["x", "y"], ["WORK/a.cpp"])
     a.files = ["$sum /usr/a b.h"]
+    a.reads = [sum.clone()]
     let b = pch("-cc1 -O2 -m32", ["x"], ["WORK/b.cpp"])
     b.unused = "no good"
-    let l = Lock { compiler: "c", programs: ["$sum /c"], pchs: [a.clone(), b.clone()], read: ["$sum WORK/z.h"] }
-    let other = Lock { compiler: "c", programs: ["$sum /c"], pchs: [b, a], read: ["$sum WORK/z.h"] }
+    b.sources.push("WORK/${sum[0..58]} b.cpp") // looks like a checksum and a path
+    let l = Lock { compiler: "c", programs: ["$sum /c"], pchs: [a.clone(), b.clone()], read: ["$sum WORK/z.h"], made: ["$sum WORK/b/ui_z.h"] }
+    let other = Lock { compiler: "c", programs: ["$sum /c"], pchs: [b, a], read: ["$sum WORK/z.h"], made: ["$sum WORK/b/ui_z.h"] }
     assert l.render() == other.render() // the order of the PCHs doesn't matter
     assert Lock.parse("package x\n${l.render()}")?.render() == l.render()
+    assert l.pchs[0].reads_of("WORK/a.cpp") == sum && l.pchs[0].reads_of("WORK/b.cpp") == "-"
     let text = l.render()
     for n in 1..text.len() { assert (try Lock.parse(text[0..n])) is .Err(_) || n == text.len() - 1 } // cut off anywhere
 }

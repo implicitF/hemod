@@ -70,14 +70,14 @@ echo "        extra time per call: $((wrapped - direct)) microseconds"
 yes "extra time per call is under 1 ms" test $((wrapped - direct)) -lt 1000
 
 echo "key"
-key() { "$BIN/hemod-key" -- "$@"; }
+key() { local c=$1; shift; "$BIN/hemod-key" -- "$c" -MD -MF x.d "$@"; } # every compile that may use a PCH has these two
 k=$(key hemocc++ -O2 -DA=1 -Iinc -c x.cpp -o x.o); K=${k%%$'\t'*}
 is "matches the documented format" "$K" "$(printf '%s\0' hemod-key-1 "$(pwd -P)" CPATH CPLUS_INCLUDE_PATH CLANG_NO_DEFAULT_CONFIG "HOME=$HOME" SOURCE_DATE_EPOCH HEMOD_REAL_CXX -O2 -DA=1 -Iinc | sha256sum | cut -d' ' -f1)"
 is "prints the source as written" "${k#*$'\t'}" x.cpp
 long=$(printf 'x%.0s' {1..500}); is "arguments longer than a hash block" "$(key hemocc++ -c "-D$long" x.cpp | cut -f1)" "$(printf '%s\0' hemod-key-1 "$(pwd -P)" CPATH CPLUS_INCLUDE_PATH CLANG_NO_DEFAULT_CONFIG "HOME=$HOME" SOURCE_DATE_EPOCH HEMOD_REAL_CXX "-D$long" | sha256sum | cut -d' ' -f1)"
 same() { local n=$1; shift; is "same key: $n" "$(key "$@" | cut -f1)" "$K"; }
 same "another source and output" hemocc++ -O2 -DA=1 -Iinc -c other/y.cc -o y.o
-same "dependency options" hemocc++ -O2 -DA=1 -Iinc -MD -MMD -MP -MT x.o -MQ x.o -MF x.d -o x.o -c x.cpp
+same "dependency options" hemocc++ -O2 -DA=1 -Iinc -MP -MT x.o -MQ x.o -MF y.d -o x.o -c x.cpp
 same "called through the wrapper" /usr/bin/hemocc++ -O2 -DA=1 -Iinc -o x.o -c x.cpp
 differs() { local n=$1 r; shift; r=$("$@" | cut -f1); if [[ ${#r} == 64 && $r != "$K" ]]; then ok "different key: $n"; else bad "different key: $n" "got: $r"; fi; }
 differs "extra macro" key hemocc++ -O2 -DA=1 -DB -Iinc -c x.cpp
@@ -87,12 +87,12 @@ differs "option order" key hemocc++ -O2 -Iinc -DA=1 -c x.cpp
 differs "include path" key hemocc++ -O2 -DA=1 -Iinc2 -c x.cpp
 differs "hardening macro" key hemocc++ -O2 -DA=1 -Iinc -D_GLIBCXX_ASSERTIONS -c x.cpp
 differs "split differently" key hemocc++ -O2 -D A=1 -Iinc -c x.cpp
-differs "working directory" "$BIN/hemod-key" -C / -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
-differs "CPATH set but empty" env CPATH= "$BIN/hemod-key" -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
+differs "working directory" "$BIN/hemod-key" -C / -- hemocc++ -MD -MF x.d -O2 -DA=1 -Iinc -c x.cpp
+differs "CPATH set but empty" env CPATH= "$BIN/hemod-key" -- hemocc++ -MD -MF x.d -O2 -DA=1 -Iinc -c x.cpp
 mkdir real && ln -s real link
-is "a link to the working directory gives the same key" "$("$BIN/hemod-key" -C link -- hemocc++ -c x.cpp)" "$("$BIN/hemod-key" -C real -- hemocc++ -c x.cpp)"
+is "a link to the working directory gives the same key" "$("$BIN/hemod-key" -C link -- hemocc++ -MD -MF x.d -c x.cpp)" "$("$BIN/hemod-key" -C real -- hemocc++ -MD -MF x.d -c x.cpp)"
 for v in CLANG_NO_DEFAULT_CONFIG SOURCE_DATE_EPOCH HOME HEMOD_REAL_CXX; do
-	differs "$v" env "$v=1" "$BIN/hemod-key" -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
+	differs "$v" env "$v=1" "$BIN/hemod-key" -- hemocc++ -MD -MF x.d -O2 -DA=1 -Iinc -c x.cpp
 done
 refused() { local r=$1; shift; is "refused: $*" "$(key "$@")" "-"$'\t'"$r"; }
 refused "not called as hemocc++" clang++ -c x.cpp
@@ -104,8 +104,10 @@ refused "not a plain compile to an object file" hemocc++ x.cpp -o x
 refused "not a plain compile to an object file" hemocc++ -O2 -c
 refused "an option is missing its value" hemocc++ -c x.cpp -o
 refused "an option is missing its value" hemocc++ -c x.cpp -D
+refused "an option is missing its value" hemocc++ -c x.cpp -MF
+for o in "" "-MD" "-MF x.d" "-MD -MT x.o"; do is "refused: \"$o\" doesn't say everything that a compile reads" "$("$BIN/hemod-key" -- hemocc++ $o -c x.cpp)" "-"$'\t'"doesn't list what it reads, with -MD and -MF"; done
 # Anything not on the list, including every known way around the safety rules.
-for o in -E -S -M -MM -x - -- -### -emit-llvm -emit-ast --preprocess --assemble --precompile --analyze -Wp,-E \
+for o in -MMD -E -S -M -MM -x - -- -### -emit-llvm -emit-ast --preprocess --assemble --precompile --analyze -Wp,-E \
 	-include -includeconf.h --include=conf.h -imacros -Wp,-include,conf.h -Wp,-DA,-include,conf.h -Wp,-D -Wp,-DA,-U -Wp,-imacros,conf.h \
 	-include-pch -emit-pch -fpch-codegen -Xclang -Xclang=-include --config=p.cfg --config-user-dir=x --no-default-config -mcpu=help -mtune=help -frounding-math -ftrapping-math \
 	-fmodules -fmodule-file=x -fcxx-modules -fprebuilt-module-path=. -fsyntax-only -fplugin=x.so -fsanitize=undefined -fsanitize-ignorelist=x \
@@ -135,23 +137,25 @@ echo "keys for the planner"
 is "--flags lists what the key covers, and nothing else" "$("$BIN/hemod-key" --flags -- hemocc++ -O2 -MD -MF x.d -I inc -DA='b c' -o x.o -c x.cpp | tr '\0' '|')" "-O2|-I|inc|-DA=b c|"
 "$BIN/hemod-key" --flags -- hemocc++ -O2 -E x.cpp >/dev/null 2>&1; is "--flags fails for a refused compile" $? 2
 record() { local d=$1; shift; printf '%s\0' "$d" $# "$@"; }
-one=$("$BIN/hemod-key" -C /tmp -- hemocc++ -O2 -c x.cpp)
-is "--batch gives the same keys, in order" "$({ record /tmp hemocc++ -O2 -c x.cpp; record /tmp hemocc++ -E x.cpp; record / hemocc++ -O2 -c x.cpp; } | "$BIN/hemod-key" --batch)" \
-	"$one"$'\n'"$("$BIN/hemod-key" -C /tmp -- hemocc++ -E x.cpp)"$'\n'"$("$BIN/hemod-key" -C / -- hemocc++ -O2 -c x.cpp)"
+one=$("$BIN/hemod-key" -C /tmp -- hemocc++ -O2 -MD -MF x.d -c x.cpp)
+is "--batch gives the same keys, in order" "$({ record /tmp hemocc++ -O2 -MD -MF x.d -c x.cpp; record /tmp hemocc++ -E x.cpp; record / hemocc++ -O2 -MD -MF x.d -c x.cpp; } | "$BIN/hemod-key" --batch)" \
+	"$one"$'\n'"$("$BIN/hemod-key" -C /tmp -- hemocc++ -E x.cpp)"$'\n'"$("$BIN/hemod-key" -C / -- hemocc++ -O2 -MD -MF x.d -c x.cpp)"
 is "--batch without input prints nothing" "$("$BIN/hemod-key" --batch < /dev/null)" ""
 no "--batch refuses half a record" bash -c 'printf "/tmp\0003\0hemocc++\0" | "$1" --batch 2>/dev/null' _ "$BIN/hemod-key"
 
 echo "using a PCH"
 cat > logs <<'C'
 #!/bin/bash
-[[ $* != *-include-pch* ]] || { echo pch >> "$LOG"; echo "[$CCACHE_DISABLE] [${CCACHE_NODISABLE-none}] [$CCACHE_SLOPPINESS]" >> "$LOG.ccache"; [[ -z $KILLME ]] || kill -$KILLME $$; [[ -z $FAILPCH ]] || { echo "x.cpp:1:1: error: only with the PCH" >&2; exit 1; }; }
+echo compile >> "$LOG.all"
+[[ $* != *-include-pch* || -z $DURING ]] || { echo pch >> "$LOG"; clang++ "$@" && eval "$DURING"; exit; }
+[[ $* != *-include-pch* ]] || { echo pch >> "$LOG"; echo "[$CCACHE_DISABLE] [${CCACHE_NODISABLE-none}] [$CCACHE_SLOPPINESS] [${CCACHE_PREFIX-none}]" >> "$LOG.ccache"; [[ -z $KILLME ]] || kill -$KILLME $$; [[ -z $FAILPCH ]] || { echo "x.cpp:1:1: error: only with the PCH" >&2; exit 1; }; }
 exec clang++ "$@"
 C
-chmod +x logs; export LOG=$W/uses HEMOD_REAL_CXX=$W/logs CCACHE_DISABLE=1; H="$BIN/hemocc++ -O2"
+chmod +x logs; export LOG=$W/uses HEMOD_REAL_CXX=$W/logs CCACHE_DISABLE=1; H="$BIN/hemocc++ -O2 -MD -MF a.d"
 echo 'int use(const std::vector<int> &v) { return (int)v.size(); }' > needs.cpp # compiles only with the PCH
 echo '#include <vector>' > u.h; mkdir d; k=$("$BIN/hemod-key" -- $H -c a.cpp | cut -f1)
-$H -Xclang -fno-pch-timestamp -c -x c++-header u.h -o d/$k.pch
-index() { { echo hemod-index-1; printf "$k\t%s\n" "$@"; } > d/index; rm -f "$LOG"* d/failed; }
+clang++ -O2 -Xclang -fno-pch-timestamp -c -x c++-header u.h -MD -MF d/$k.pch.d -o d/$k.pch
+index() { { printf 'hemod-index-2\nwork\t%s\t%s\n' "$W" "$W"; printf "$k\t%s\t${sum:--}\n" "$@"; } > d/index; rm -f "$LOG"* d/failed d/changed; } # "-" is for tests without a record
 uses() { cat "$LOG" 2>/dev/null | wc -l; }
 index a.cpp needs.cpp; $H -c a.cpp -o plain.o; HEMOD_DIR=d $H -c a.cpp -o a.o
 is "a listed compile uses the PCH, and gives the same object" "$(uses) $(cmp plain.o a.o && echo same)" "1 same"
@@ -160,7 +164,7 @@ index a.cp aa.cpp; HEMOD_DIR=d $H -c a.cpp -o a.o; is "a source that isn't liste
 index a.cpp; cp a.cpp a.cp; HEMOD_DIR=d $H -c a.cp -o a.o; is "a source whose name is the start of a listed one doesn't" "$(uses)" 0
 index a.cpp; HEMOD_DIR=d $H -DX -c a.cpp -o a.o; is "other flags don't" "$(uses)" 0
 index a.cpp; HEMOD_DIR=d $H -E a.cpp > /dev/null; is "other modes don't" "$(uses)" 0
-index a.cpp; sed -i 1s/1/2/ d/index; HEMOD_DIR=d $H -c a.cpp -o a.o; is "an index of another version doesn't" "$(uses)" 0
+index a.cpp; sed -i 1s/2/1/ d/index; HEMOD_DIR=d $H -c a.cpp -o a.o; is "an index of another version doesn't" "$(uses)" 0
 : > d/index; HEMOD_DIR=d $H -c a.cpp -o a.o; is "an empty index doesn't" "$(uses)" 0
 index a.cpp; HEMOD_DIR=d HEMOD_REAL_CC=$W/logs "$BIN/hemocc" -O2 -c a.cpp -o a.o; is "hemocc doesn't" "$(uses)" 0
 rm d/index; HEMOD_DIR=d $H -c a.cpp -o a.o; is "no index: works" "$? $(uses)" "0 0"
@@ -169,7 +173,50 @@ is "... and is noted" "$(cat d/failed)" "a.cpp"$'\t'"error: only with the PCH"
 index broken.cpp; echo 'int x = "";' > broken.cpp; out=$(HEMOD_DIR=d $H -c broken.cpp -o b.o 2>&1); is "a real error is shown once, with its exit status" "$? $(grep -c 'error: cannot init' <<<"$out")" "1 1"
 index a.cpp; printf '#include <vector>\n#warning look\nint w;\n' > warn.cpp; index warn.cpp; has "warnings are passed on" "$(HEMOD_DIR=d $H -c warn.cpp -o w.o 2>&1)" "warning: look"
 index a.cpp; rm -f a.o; ( KILLME=TERM HEMOD_DIR=d $H -c a.cpp -o a.o ) 2>/dev/null; is "a killed compile isn't repeated" "$? $(test -e a.o || echo none)" "143 none"
-index a.cpp; ( unset CCACHE_DISABLE; CCACHE_NODISABLE=1 CCACHE_SLOPPINESS=locale HEMOD_DIR=d $H -c a.cpp -o a.o ); is "ccache is off for a compile with a PCH, whatever the user set" "$(cat "$LOG.ccache")" "[1] [none] [locale]"
+index a.cpp; ( unset CCACHE_DISABLE; CCACHE_NODISABLE=1 CCACHE_SLOPPINESS=locale CCACHE_PREFIX=distcc HEMOD_DIR=d $H -c a.cpp -o a.o ); is "ccache is off for a compile with a PCH, whatever the user set" "$(cat "$LOG.ccache")" "[1] [none] [locale] []"
+
+echo "what a compile read"
+# sum_reads DIR SOURCE LIST: what a record would say about a compile, from Clang's list of it, and the lines behind that.
+sum_reads() { local f; mapfile -t f < <(sed '1s/^[^:]*: //; s/ \\$//' "$3" | tr -s ' ' '\n' | grep .); printf '%s\0' "$W/$1" "$W/d/$k.pch.d" ${#f[@]} "${f[@]}" | "$BIN/hemod-key" --reads "$W" "$W" "$W"; }
+mkdir inc sys; echo "const char dir[] = \"$W/x\";" > inc/own.h; echo 'inline int rare() { return 1; }' > sys/rare.h
+printf '#include <vector>\n#include <rare.h>\n#include "own.h"\n#if __has_include(<maybe.h>)\n#endif\nint f(std::vector<int> &v) { return v[1] + rare(); }\n' > r.cpp
+K0=$k; I="-isystem $W/first -isystem $W/sys -Iinc"; k=$("$BIN/hemod-key" -- $H $I -c r.cpp | cut -f1); cp d/$K0.pch.d d/$k.pch.d; clang++ -O2 $I -Xclang -fno-pch-timestamp -c -x c++-header u.h -o d/$k.pch
+clang++ -O2 $I -MD -MF r.d -c r.cpp -o right.o; sum_reads . r.cpp r.d > lines; sum=$(head -1 lines)
+is "is every file outside the PCH, without the work directory" "$(sed 's/^[0-9a-f]\{64\} /SUM /' lines | tail -n +2 | sort)" $'SUM WORK/inc/own.h\nSUM WORK/r.cpp\nSUM WORK/sys/rare.h'
+is "... and is the checksum of these lines" "$sum" "$(tail -n +2 lines | sha256sum | cut -d' ' -f1)"
+is "... in which the work directory has a fixed name" "$(sed -n 's/ .*own.h//p' lines)" "$(printf 'const char dir[] = "\0WORK\0/x";\n' | sha256sum | cut -d' ' -f1)"
+is "... and a file outside it has no checksum" "$(printf '%s\0' "$W" "$W/d/$k.pch.d" 2 sys/rare.h own.h | "$BIN/hemod-key" --reads "$W/inc" "$W/inc" "$W/inc" | tail -n +2)" $'- '"$W/own.h"$'\n- '"$W/sys/rare.h"
+h() { rm -f r.o; HEMOD_DIR=d $H $I $more -c r.cpp -o r.o 2> err; echo "$? $(uses) $(cmp -s right.o r.o && echo same) $(test -e d/index && echo index)$(test -e d/changed && echo " changed")"; }
+index r.cpp; is "the same files: the PCH is used" "$(h)" "0 1 same index"
+# another WHAT CHANGE: after this change, the compile has to be done again without the PCH, and no other one starts with it.
+another() { cp -r inc sys r.cpp keep/; eval "$2"; clang++ -O2 $I -c r.cpp -o right.o 2>/dev/null; index r.cpp; is "$1: compiled again without the PCH, and the index is gone" "$(h)" "0 1 same  changed"; rm -rf inc sys first; cp -r keep/* .; rm -rf keep/*; }
+mkdir keep
+another "a new header hides an old one" 'mkdir first; echo "inline int rare() { return 2; }" > first/rare.h'
+another "a header changed" 'echo "// more" >> inc/own.h'
+has "... which is noted, with what the compile read" "$(head -1 d/changed) $(cut -d' ' -f2 d/changed | tail -n +2 | sort | tr '\n' ' ')" "r.cpp WORK/inc/own.h WORK/r.cpp WORK/sys/rare.h "
+another "__has_include finds a file now" 'echo > sys/maybe.h'
+another "the source changed" 'echo "int more;" >> r.cpp'
+another "warnings come once, from the second compile" 'echo "#warning look" >> r.cpp'; is "... once" "$(grep -c 'warning: look' err)" 1
+clang++ -O2 $I -c r.cpp -o right.o; index r.cpp; mv d/$k.pch.d x; is "no list for the PCH: the same" "$(h)" "0 1 same  changed"; mv x d/$k.pch.d
+index r.cpp; is "a second work directory name: the same files" "$(sed -i "2s#.*#work\t/none\t$W#" d/index; h)" "0 1 same index"
+index r.cpp; more=-MP; is "with rules for each header, from -MP: the same" "$(h) $(grep -c '^inc/own.h:' a.d)" "0 1 same index 1"; more=
+# Without a check of the time, this keeps an object with rare() == 2, which nobody would get now.
+cp sys/rare.h x; echo 'inline int rare() { return 2; }' > sys/rare.h; index r.cpp
+is "a header that changes during the compile: again without the PCH, but others can use theirs" "$(DURING='cat x > sys/rare.h' h) $(wc -l < "$LOG.all")" "0 1 same index 2"
+echo 'inline int rare() { return 2; }' > sys/rare.h; index r.cpp; is "... also if another file takes its place" "$(DURING='mv x sys/rare.h' h) $(wc -l < "$LOG.all")" "0 1 same index 2"
+is "a header made right before the compile is no such case" "$(for _ in {1..20}; do cp inc/own.h x; cp x inc/own.h; index r.cpp; echo "$(h) $(wc -l < "$LOG.all")"; done | sort | uniq -c | xargs)" "20 0 1 same index 1"
+index r.cpp; mkfifo pipe; cat pipe > got & more="-MF pipe" out=$(more="-MF pipe"; timeout 10 bash -c "HEMOD_DIR=d $H $I $more -c r.cpp -o r.o"; echo "$? $(uses)"); wait $!; is "a list that goes to a pipe: no PCH, and it doesn't hang" "$out $(grep -c 'r.cpp' got) $(ls d | grep -c 'index\|changed')" "0 0 1 1"
+for f in - /dev/null; do index r.cpp; more="-MF $f"; is "... to $f: no PCH" "$(h > out; tail -1 out) $(grep -c '^r.o:' out)" "0 0 same index $([[ $f == - ]] && echo 1 || echo 0)"; done; more=
+sum=; k=$K0
+printf 'a\\ b.o c.o: x\\ y.h ../z.h \\\n  %s/./inc/../s\\#t$$.h\n\nx\\ y.h:\n' "$W" > odd.d; echo 'x' > 'x y.h'; echo > 's#t$.h'
+is "odd names in a list, and phony rules after it" "$({ printf '%s\0' "$W/sub" "$W/none.d" 0; } | "$BIN/hemod-key" --reads "$W" "$W" "$W" 2>&1; printf '%s\0' "$W/sub" "$W/odd.d" 4 'x y.h' ../z.h "$W/s#t\$.h" /q/other.h | "$BIN/hemod-key" --reads "$W" "$W" "$W" | tail -n +2)" "hemod-key: can't read $W/none.d"$'\n'"- /q/other.h"
+ln -s sys/deep linkdir; mkdir sys/deep; echo > sys/z.h; echo > z.h; sums() { printf 'a.o: %s\n' "$1" > l.d; printf '%s\0' "$W/inc" "$W/l.d" 1 ../z.h | "$BIN/hemod-key" --reads "$W" "$W" "$W" 2>&1 | grep -c "can't read"; }
+is "a linked directory and .. in a list: refused if that is another file" "$(sums ../linkdir/../z.h) $(sums "$W/linkdir/../z.h") $(sums ../inc/../z.h) $(sums ./.././sys/deep/../../z.h)" "1 1 0 0"
+no "a directory that isn't absolute is refused" bash -c 'printf "a\0/l\0000\0" | "$1" --reads /w /w /w 2>/dev/null' _ "$BIN/hemod-key"
+is "a file that is gone" "$(printf '%s\0' "$W" "$W/odd.d" 1 gone.h | "$BIN/hemod-key" --reads "$W" "$W" "$W" 2>&1; echo $?)" "hemod-key: can't read $W/gone.h"$'\n'2
+no "half a list is refused" bash -c 'printf "/w\0/l\0003\0a\0" | "$1" --reads /w /w /w 2>/dev/null' _ "$BIN/hemod-key"
+
+echo "waiting for the planner"
 index a.cpp; mkdir d/planning; exec {l}<d/planning/.; flock -x $l; ( exec {l}<&-; HEMOD_DIR=d $H -c a.cpp -o a.o; echo done > d/end ) & sleep 0.3
 is "waits while the planner holds its lock" "$(cat d/end 2>/dev/null)" ""; ( HEMOD_DIR=d timeout 5 $H -E a.cpp > /dev/null ); is "... but not for a compile that can't use a PCH" $? 0
 out=$(HEMOD_LONGEST_WAIT=1 HEMOD_DIR=d timeout 5 $H -c a.cpp -o a.o 2>&1); has "... but not for good, even if this compile holds the lock itself" "$? $out" "0 hemocc++: hemod-plan takes too long"

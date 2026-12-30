@@ -1,7 +1,7 @@
 package    dev-cpp/abseil-cpp-20260107.1
 result     pass
 date       2026-12-30
-hemod      4069893f193f
+hemod      a11a4288582a
 clang      23.1.6, libstdc++ from GCC 16
 flags      -march=znver5 -mno-rdseed -mshstk -O2 -pipe -DNDEBUG -DNDEBUG
 use        abi_x86_32 abi_x86_64
@@ -12,12 +12,12 @@ installed  1004 compared, 0 differ in the build ID, 0 in anything else
 calls      18 compiles with a PCH, 670 functions and variables, 0 changed
 exports    182 programs and libraries, 7763 dynamic symbols, 0 changed, 0 also in a library they use
 
-lock       1
+lock       2
 compiler   clang version 23.1.6
 program    cd94ded1b84e832cd8d397475fa2f3d2193288cf2611737177378b101dcf069b /usr/lib/llvm/23/bin/clang-23
 program    affbdd13f6793c644d070418c16b992d847fc397b360626e31bd799410970c84 /usr/lib/llvm/23/lib64/libLLVM.so.23.1
 program    4d97b8a2b4ed3d8e58b27d426d29e4ffc900d87b0087aa1bb6a3a0e1b20eea60 /usr/lib/llvm/23/lib64/libclang-cpp.so.23.1
-pch        4 compiles, 22 headers, 344 files
+pch        4 sources, 22 headers, 344 files
 args       -cc1 -triple i386-pc-linux-gnu -O2 -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -mrelocation-model pic -pic-level 2 -fhalf-no-semantic-interposition -mframe-pointer=none -fmath-errno -ffp-contract=on -fno-rounding-math -mfpmath sse -mconstructor-aliases -funwind-tables=2 -target-cpu znver5 -target-feature -rdseed -target-feature +shstk -target-feature -aes -debugger-tuning=gdb -fdebug-compilation-dir=WORK/abseil-cpp-20260107.1_build-abi_x86_32.x86 -fcoverage-compilation-dir=WORK/abseil-cpp-20260107.1_build-abi_x86_32.x86 -resource-dir /usr/lib/llvm/23/bin/../../../../lib/clang/23 -include /usr/include/gentoo/fortify.h -include /usr/include/gentoo/maybe-stddefs.h -D synchronization_EXPORTS -I WORK/abseil-cpp-20260107.1 -D NDEBUG -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16 -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/32 -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/backward -internal-isystem /usr/lib/llvm/23/bin/../../../../lib/clang/23/include -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/../../../../x86_64-pc-linux-gnu/include -internal-externc-isystem /include -internal-externc-isystem /usr/include -Wall -Wmost -Wextra -Wc++98-compat-extra-semi -Wcast-qual -Wconversion -Wdeprecated-pragma -Wfloat-overflow-conversion -Wfloat-zero-conversion -Wfor-loop-analysis -Wformat-security -Wgnu-redeclared-enum -Winfinite-recursion -Winvalid-constexpr -Wliteral-conversion -Wmissing-declarations -Wnullability-completeness -Woverlength-strings -Wpointer-arith -Wself-assign -Wshadow-all -Wshorten-64-to-32 -Wsign-conversion -Wstring-conversion -Wtautological-overlap-compare -Wtautological-unsigned-zero-compare -Wthread-safety -Wundef -Wuninitialized -Wunreachable-code -Wunused-comparison -Wunused-local-typedefs -Wunused-result -Wvla -Wwrite-strings -Wno-float-conversion -Wno-implicit-float-conversion -Wno-implicit-int-float-conversion -Wno-unknown-warning-option -Wno-unused-command-line-argument -std=gnu++20 -fdeprecated-macro -stack-protector 2 -fstack-clash-protection -fgnuc-version=4.2.1 -fno-implicit-modules -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -vectorize-loops -vectorize-slp -fdwarf2-cfi-asm -x c++
 header     algorithm
 header     array
@@ -41,10 +41,10 @@ header     string_view
 header     type_traits
 header     utility
 header     vector
-source     WORK/abseil-cpp-20260107.1/absl/synchronization/barrier.cc
-source     WORK/abseil-cpp-20260107.1/absl/synchronization/blocking_counter.cc
-source     WORK/abseil-cpp-20260107.1/absl/synchronization/internal/create_thread_identity.cc
-source     WORK/abseil-cpp-20260107.1/absl/synchronization/notification.cc
+source     05f315e9f006673314e91f4860c3e3f1a4e9159a44f2a5ada1c54a66a21678de WORK/abseil-cpp-20260107.1/absl/synchronization/barrier.cc
+source     07a7b94d5559f273159db92bbb65e3957707b1a07293aaeef3e64c3dc63bee12 WORK/abseil-cpp-20260107.1/absl/synchronization/blocking_counter.cc
+source     bc2bbd57ce9f9a1e49cd233c6f3805da642b3cfca5571902de55c3a1c7930013 WORK/abseil-cpp-20260107.1/absl/synchronization/internal/create_thread_identity.cc
+source     7a28f5df6cbbfcc53fd9c2eacde154bf30f3fd6b9a9f4763874b4355557a0e8d WORK/abseil-cpp-20260107.1/absl/synchronization/notification.cc
 file       cb5ea6285def24864da9698db30ba6fbff156e263625e1be33064f94a8dc64b3 /usr/include/alloca.h
 file       3a8e58cc67210c5a2b3bf24c84a96328e974dfe94206c74e5478d3142c991cf7 /usr/include/asm-generic/bitsperlong.h
 file       2c148e92b8318deeb767fabd60822113e575ee664ff09a1873aed8f7a495793c /usr/include/asm-generic/errno-base.h
@@ -389,7 +389,7 @@ file       3b28a05258088d6d796c16acad76135d8e56293528dcaed55aff5174b6dd5d15 /usr
 file       d543bb9b029aa114e2af26cb779f04b82335b11fa4ad6907e3e84ad2847fa9bc /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/32/bits/messages_members.h
 file       5b0d0ce2f06d49a3115008f119f5c23fd0e6f27c8be85640074acc7c87e11138 /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/32/bits/os_defines.h
 file       b81cdda3223b328899282634e8cd78e4179208b50283d820a7d4efcfe99895ca /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/32/bits/time_members.h
-pch        4 compiles, 22 headers, 344 files
+pch        4 sources, 22 headers, 344 files
 args       -cc1 -triple x86_64-pc-linux-gnu -O2 -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -mrelocation-model pic -pic-level 2 -fhalf-no-semantic-interposition -mframe-pointer=none -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu znver5 -target-feature -rdseed -target-feature +shstk -debugger-tuning=gdb -fdebug-compilation-dir=WORK/abseil-cpp-20260107.1_build-abi_x86_64.amd64 -fcoverage-compilation-dir=WORK/abseil-cpp-20260107.1_build-abi_x86_64.amd64 -resource-dir /usr/lib/llvm/23/bin/../../../../lib/clang/23 -include /usr/include/gentoo/fortify.h -include /usr/include/gentoo/maybe-stddefs.h -D synchronization_EXPORTS -I WORK/abseil-cpp-20260107.1 -D NDEBUG -D NDEBUG -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16 -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/backward -internal-isystem /usr/lib/llvm/23/bin/../../../../lib/clang/23/include -internal-isystem /usr/lib/llvm/23/bin/../include/x86_64-pc-linux-gnu -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/../../../../x86_64-pc-linux-gnu/include -internal-externc-isystem /include -internal-externc-isystem /usr/include -Wall -Wmost -Wextra -Wc++98-compat-extra-semi -Wcast-qual -Wconversion -Wdeprecated-pragma -Wfloat-overflow-conversion -Wfloat-zero-conversion -Wfor-loop-analysis -Wformat-security -Wgnu-redeclared-enum -Winfinite-recursion -Winvalid-constexpr -Wliteral-conversion -Wmissing-declarations -Wnullability-completeness -Woverlength-strings -Wpointer-arith -Wself-assign -Wshadow-all -Wshorten-64-to-32 -Wsign-conversion -Wstring-conversion -Wtautological-overlap-compare -Wtautological-unsigned-zero-compare -Wthread-safety -Wundef -Wuninitialized -Wunreachable-code -Wunused-comparison -Wunused-local-typedefs -Wunused-result -Wvla -Wwrite-strings -Wno-float-conversion -Wno-implicit-float-conversion -Wno-implicit-int-float-conversion -Wno-unknown-warning-option -Wno-unused-command-line-argument -std=gnu++20 -fdeprecated-macro -stack-protector 2 -fstack-clash-protection -fcf-protection=full -fgnuc-version=4.2.1 -fno-implicit-modules -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -vectorize-loops -vectorize-slp -fdwarf2-cfi-asm -x c++
 header     algorithm
 header     array
@@ -413,10 +413,10 @@ header     string_view
 header     type_traits
 header     utility
 header     vector
-source     WORK/abseil-cpp-20260107.1/absl/synchronization/barrier.cc
-source     WORK/abseil-cpp-20260107.1/absl/synchronization/blocking_counter.cc
-source     WORK/abseil-cpp-20260107.1/absl/synchronization/internal/create_thread_identity.cc
-source     WORK/abseil-cpp-20260107.1/absl/synchronization/notification.cc
+source     05f315e9f006673314e91f4860c3e3f1a4e9159a44f2a5ada1c54a66a21678de WORK/abseil-cpp-20260107.1/absl/synchronization/barrier.cc
+source     07a7b94d5559f273159db92bbb65e3957707b1a07293aaeef3e64c3dc63bee12 WORK/abseil-cpp-20260107.1/absl/synchronization/blocking_counter.cc
+source     34d55a4cf1b5753c73a660884462c12edb4b7f55c10b43af57531573b14461be WORK/abseil-cpp-20260107.1/absl/synchronization/internal/create_thread_identity.cc
+source     7a28f5df6cbbfcc53fd9c2eacde154bf30f3fd6b9a9f4763874b4355557a0e8d WORK/abseil-cpp-20260107.1/absl/synchronization/notification.cc
 file       cb5ea6285def24864da9698db30ba6fbff156e263625e1be33064f94a8dc64b3 /usr/include/alloca.h
 file       3a8e58cc67210c5a2b3bf24c84a96328e974dfe94206c74e5478d3142c991cf7 /usr/include/asm-generic/bitsperlong.h
 file       2c148e92b8318deeb767fabd60822113e575ee664ff09a1873aed8f7a495793c /usr/include/asm-generic/errno-base.h
@@ -761,7 +761,7 @@ file       3b28a05258088d6d796c16acad76135d8e56293528dcaed55aff5174b6dd5d15 /usr
 file       d543bb9b029aa114e2af26cb779f04b82335b11fa4ad6907e3e84ad2847fa9bc /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/bits/messages_members.h
 file       5b0d0ce2f06d49a3115008f119f5c23fd0e6f27c8be85640074acc7c87e11138 /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/bits/os_defines.h
 file       b81cdda3223b328899282634e8cd78e4179208b50283d820a7d4efcfe99895ca /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/bits/time_members.h
-pch        5 compiles, 14 headers, 221 files
+pch        5 sources, 14 headers, 221 files
 args       -cc1 -triple i386-pc-linux-gnu -O2 -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -mrelocation-model pic -pic-level 2 -fhalf-no-semantic-interposition -mframe-pointer=none -fmath-errno -ffp-contract=on -fno-rounding-math -mfpmath sse -mconstructor-aliases -funwind-tables=2 -target-cpu znver5 -target-feature -rdseed -target-feature +shstk -target-feature -aes -debugger-tuning=gdb -fdebug-compilation-dir=WORK/abseil-cpp-20260107.1_build-abi_x86_32.x86 -fcoverage-compilation-dir=WORK/abseil-cpp-20260107.1_build-abi_x86_32.x86 -resource-dir /usr/lib/llvm/23/bin/../../../../lib/clang/23 -include /usr/include/gentoo/fortify.h -include /usr/include/gentoo/maybe-stddefs.h -D strings_EXPORTS -I WORK/abseil-cpp-20260107.1 -D NDEBUG -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16 -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/32 -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/backward -internal-isystem /usr/lib/llvm/23/bin/../../../../lib/clang/23/include -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/../../../../x86_64-pc-linux-gnu/include -internal-externc-isystem /include -internal-externc-isystem /usr/include -Wall -Wmost -Wextra -Wc++98-compat-extra-semi -Wcast-qual -Wconversion -Wdeprecated-pragma -Wfloat-overflow-conversion -Wfloat-zero-conversion -Wfor-loop-analysis -Wformat-security -Wgnu-redeclared-enum -Winfinite-recursion -Winvalid-constexpr -Wliteral-conversion -Wmissing-declarations -Wnullability-completeness -Woverlength-strings -Wpointer-arith -Wself-assign -Wshadow-all -Wshorten-64-to-32 -Wsign-conversion -Wstring-conversion -Wtautological-overlap-compare -Wtautological-unsigned-zero-compare -Wthread-safety -Wundef -Wuninitialized -Wunreachable-code -Wunused-comparison -Wunused-local-typedefs -Wunused-result -Wvla -Wwrite-strings -Wno-float-conversion -Wno-implicit-float-conversion -Wno-implicit-int-float-conversion -Wno-unknown-warning-option -Wno-unused-command-line-argument -std=gnu++20 -fdeprecated-macro -stack-protector 2 -fstack-clash-protection -fgnuc-version=4.2.1 -fno-implicit-modules -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -vectorize-loops -vectorize-slp -fdwarf2-cfi-asm -x c++
 header     algorithm
 header     assert.h
@@ -777,11 +777,11 @@ header     string_view
 header     type_traits
 header     utility
 header     vector
-source     WORK/abseil-cpp-20260107.1/absl/strings/internal/charconv_bigint.cc
-source     WORK/abseil-cpp-20260107.1/absl/strings/internal/charconv_parse.cc
-source     WORK/abseil-cpp-20260107.1/absl/strings/internal/damerau_levenshtein_distance.cc
-source     WORK/abseil-cpp-20260107.1/absl/strings/internal/memutil.cc
-source     WORK/abseil-cpp-20260107.1/absl/strings/internal/stringify_sink.cc
+source     0e767ee05a6db478dbbd305948f0fd1f5f0dbadda5728212c7826064959da081 WORK/abseil-cpp-20260107.1/absl/strings/internal/charconv_bigint.cc
+source     fa5f7e07d1f3c9af20414a03477a5adfcff9e0736b49aacf1850e973daf1b31b WORK/abseil-cpp-20260107.1/absl/strings/internal/charconv_parse.cc
+source     ce5b1a3ae23e6e52e2f0040808cfe0603c2d8ec0e831e8251771b3c3511522d1 WORK/abseil-cpp-20260107.1/absl/strings/internal/damerau_levenshtein_distance.cc
+source     7c4b8855c458f008b269bf2fda1859968043f476e1f8d187cdc8bfb392aaeced WORK/abseil-cpp-20260107.1/absl/strings/internal/memutil.cc
+source     0d3e00e8a636eea2b6981851dec8916f91077772e7a25ca1c465c5347e434634 WORK/abseil-cpp-20260107.1/absl/strings/internal/stringify_sink.cc
 file       cb5ea6285def24864da9698db30ba6fbff156e263625e1be33064f94a8dc64b3 /usr/include/alloca.h
 file       2c148e92b8318deeb767fabd60822113e575ee664ff09a1873aed8f7a495793c /usr/include/asm-generic/errno-base.h
 file       fb7b5a504015f3a9074c641e7371b250d867d751d90e4a22a8ac17fced3d50af /usr/include/asm-generic/errno.h
@@ -1003,7 +1003,7 @@ file       88d9bb5d6e8fb65535510841c8ad7b0884a3c7ed5436473f14387f5114cfaec7 /usr
 file       da9703e3c2ae439907a73ac0a5d85be4523f6b759673fb15d14bd17f61422a53 /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/32/bits/c++locale.h
 file       733e1f55d23328f0b38a6c04db225be60f425bcc9d0089138811aa6f653f24e5 /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/32/bits/cpu_defines.h
 file       5b0d0ce2f06d49a3115008f119f5c23fd0e6f27c8be85640074acc7c87e11138 /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu/32/bits/os_defines.h
-pch        5 compiles, 14 headers, 221 files
+pch        5 sources, 14 headers, 221 files
 args       -cc1 -triple x86_64-pc-linux-gnu -O2 -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -mrelocation-model pic -pic-level 2 -fhalf-no-semantic-interposition -mframe-pointer=none -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu znver5 -target-feature -rdseed -target-feature +shstk -debugger-tuning=gdb -fdebug-compilation-dir=WORK/abseil-cpp-20260107.1_build-abi_x86_64.amd64 -fcoverage-compilation-dir=WORK/abseil-cpp-20260107.1_build-abi_x86_64.amd64 -resource-dir /usr/lib/llvm/23/bin/../../../../lib/clang/23 -include /usr/include/gentoo/fortify.h -include /usr/include/gentoo/maybe-stddefs.h -D strings_EXPORTS -I WORK/abseil-cpp-20260107.1 -D NDEBUG -D NDEBUG -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16 -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/backward -internal-isystem /usr/lib/llvm/23/bin/../../../../lib/clang/23/include -internal-isystem /usr/lib/llvm/23/bin/../include/x86_64-pc-linux-gnu -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/../../../../x86_64-pc-linux-gnu/include -internal-externc-isystem /include -internal-externc-isystem /usr/include -Wall -Wmost -Wextra -Wc++98-compat-extra-semi -Wcast-qual -Wconversion -Wdeprecated-pragma -Wfloat-overflow-conversion -Wfloat-zero-conversion -Wfor-loop-analysis -Wformat-security -Wgnu-redeclared-enum -Winfinite-recursion -Winvalid-constexpr -Wliteral-conversion -Wmissing-declarations -Wnullability-completeness -Woverlength-strings -Wpointer-arith -Wself-assign -Wshadow-all -Wshorten-64-to-32 -Wsign-conversion -Wstring-conversion -Wtautological-overlap-compare -Wtautological-unsigned-zero-compare -Wthread-safety -Wundef -Wuninitialized -Wunreachable-code -Wunused-comparison -Wunused-local-typedefs -Wunused-result -Wvla -Wwrite-strings -Wno-float-conversion -Wno-implicit-float-conversion -Wno-implicit-int-float-conversion -Wno-unknown-warning-option -Wno-unused-command-line-argument -std=gnu++20 -fdeprecated-macro -stack-protector 2 -fstack-clash-protection -fcf-protection=full -fgnuc-version=4.2.1 -fno-implicit-modules -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -vectorize-loops -vectorize-slp -fdwarf2-cfi-asm -x c++
 header     algorithm
 header     assert.h
@@ -1019,11 +1019,11 @@ header     string_view
 header     type_traits
 header     utility
 header     vector
-source     WORK/abseil-cpp-20260107.1/absl/strings/internal/charconv_bigint.cc
-source     WORK/abseil-cpp-20260107.1/absl/strings/internal/charconv_parse.cc
-source     WORK/abseil-cpp-20260107.1/absl/strings/internal/damerau_levenshtein_distance.cc
-source     WORK/abseil-cpp-20260107.1/absl/strings/internal/memutil.cc
-source     WORK/abseil-cpp-20260107.1/absl/strings/internal/stringify_sink.cc
+source     b64f96629f8f9bf730cab33c8ed391b5ace732749eb9894f93db318353681dc8 WORK/abseil-cpp-20260107.1/absl/strings/internal/charconv_bigint.cc
+source     81830c89ea8ebdca9a2332f718b35b5cc64d8c261f3748d3d0564f1bcb5e03b4 WORK/abseil-cpp-20260107.1/absl/strings/internal/charconv_parse.cc
+source     ce5b1a3ae23e6e52e2f0040808cfe0603c2d8ec0e831e8251771b3c3511522d1 WORK/abseil-cpp-20260107.1/absl/strings/internal/damerau_levenshtein_distance.cc
+source     7c4b8855c458f008b269bf2fda1859968043f476e1f8d187cdc8bfb392aaeced WORK/abseil-cpp-20260107.1/absl/strings/internal/memutil.cc
+source     0d3e00e8a636eea2b6981851dec8916f91077772e7a25ca1c465c5347e434634 WORK/abseil-cpp-20260107.1/absl/strings/internal/stringify_sink.cc
 file       cb5ea6285def24864da9698db30ba6fbff156e263625e1be33064f94a8dc64b3 /usr/include/alloca.h
 file       2c148e92b8318deeb767fabd60822113e575ee664ff09a1873aed8f7a495793c /usr/include/asm-generic/errno-base.h
 file       fb7b5a504015f3a9074c641e7371b250d867d751d90e4a22a8ac17fced3d50af /usr/include/asm-generic/errno.h

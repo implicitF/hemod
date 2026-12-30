@@ -15,7 +15,7 @@ Many C++ packages re-read the same Qt and standard library headers in every file
 - **Done:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones. They are off by default, and only packages in an [allowlist](portage/hemod.allow) get them.
 - **Done:** Milestone 3, strict records. If anything has changed since a package was compared, it builds without precompiled headers.
 - **Done:** Milestone 4, 271 packages looked at, 135 compared, 52 timed, and tests in a virtual machine.
-- **In progress:** Milestone 5. Benchmarks on a laptop and with 2 and 4 cores are done. Next are four gaps in the records, and then a port of the planner to Rust.
+- **In progress:** Milestone 5. Benchmarks on a laptop and with 2 and 4 cores are done. Four gaps in the records are closed. Next is a port of the planner to Rust.
 
 ## Results so far
 
@@ -46,7 +46,7 @@ Half of the 271 packages that were looked at get no precompiled header at all, w
 ## How it works
 
 1. **When the compile phase starts,** the planner `hemod-plan` reads the package's list of compiles from Ninja, finds the system headers its files share, checks that everything is as in the package's record, and builds a precompiled header for each group of files with the same flags. It runs next to the first build steps, and usually takes one to three seconds with many cores, about 5 to 13 on a T480, and longer in very large packages.
-2. **During it,** the compiler wrapper `hemocc++` looks up each file and adds the matching precompiled header. Anything else goes to the real compiler unchanged. If a compile fails with the header, it is repeated without it.
+2. **During it,** the compiler wrapper `hemocc++` looks up each file and adds the matching precompiled header. Anything else goes to the real compiler unchanged. If a compile fails with the header, it is repeated without it. The same happens if it read anything else than when the package was compared, and then no later file gets a header.
 3. **Afterwards,** everything is deleted. Nothing runs in the background.
 
 ## Which packages use it
@@ -57,9 +57,9 @@ None, until you say so. A package only gets precompiled headers if:
 - its exact version is in `/etc/portage/hemod.allow`, and
 - `/etc/portage/hemod.verified` has a record of its comparison that still fits.
 
-[`portage/hemod.allow`](portage/hemod.allow) lists the versions that were checked, and [`verified/`](verified) has the record for each. It says whether any object or installed file differs, and whether any function calls something else. It also locks what that result depends on: Clang itself, the flags, and a checksum of every file that those compiles read. After an update of Clang, GCC, glibc or Qt, or with a patch of your own, the record is stale. The package then builds normally, and Portage shows what changed. Four rare kinds of change aren't noticed yet, such as a new header that hides an old one, and can change a program. They are the [known gaps](docs/PLAN.md#records), most of which are to be closed next.
+[`portage/hemod.allow`](portage/hemod.allow) lists the versions that were checked, and [`verified/`](verified) has the record for each. It says whether any object or installed file differs, and whether any function calls something else. It also locks what that result depends on: Clang itself, the flags, and a checksum of every file that those compiles read. After an update of Clang, GCC, glibc or Qt, or with a patch of your own, the record is stale. The package then builds normally, and Portage shows what changed. Some changes only show during the build, such as a new header that hides an old one, or another version of `moc`. Each compile is checked for those when it is done.
 
-The records here only fit the machine they were made on. Even a system with the same Clang, glibc and Qt can have other packages whose headers get used, so make your own. That is part of the next section. A faster computer can make them for a slower one, but only inside an exact copy of its system. That works in a test, and [the plan](docs/PLAN.md#records-from-another-computer) says what is still missing.
+The records here only fit the machine they were made on. Even a system with the same Clang, glibc and Qt can have other packages whose headers get used, so make your own, as in the next section. Don't do that on a slow computer: a faster one can make them for it, but only inside an exact copy of its system. That works in a test, and [the plan](docs/PLAN.md#records-from-another-computer) says what is still missing.
 
 `hemod` doesn't use ccache for compiles with a precompiled header, so if you often build the same version again, plain Clang with ccache can be faster.
 
@@ -77,7 +77,7 @@ So far `hemod` has only been installed in a virtual Gentoo system, where `tests/
    tests/compare-package.sh --record /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
    ```
 
-   This takes longer than two builds, so it only pays off for a version that you build several times. On the T480 it took over 6 minutes for `kwidgetsaddons`, which has to be built five more times to make up for it, all before an update of Clang, GCC, glibc or Qt makes the record stale. Other packages need more.
+   This takes longer than two builds, so it only pays off for a version that you build several times. On a T480 it took over 6 minutes for `kwidgetsaddons`, which has to be built five more times to make up for it, all before an update of Clang, GCC, glibc or Qt makes the record stale. Other packages need more.
 
    If it passes, the record is in `verified/CATEGORY/PACKAGE-VERSION.txt`. If it doesn't, leave the package alone. Then see whether it is any faster, with `JOBS=$(nproc) bench/m4/bench.sh` and the same file: small packages often aren't.
 2. Install `hemod` to `/usr/local` with `make`, and then `make install` as root.

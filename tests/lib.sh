@@ -17,13 +17,16 @@ save_deps() {
 	local d
 	while IFS= read -r d; do echo "build-dir $B${d#"$1"}"; (cd "$d" && ninja -t deps); done < <(find "$1/work" -name build.ninja -type f -printf '%h\n') > "$W/deps"
 }
-# write_record FILE: plans the configured build in $B, and writes the lock of its
-# record. If no compile gets a PCH, there is none. What went wrong is in $W/draft/log.
+# write_record FILE BUILT: plans the configured build in $B, and writes the lock of its
+# record. BUILT is where the finished one is that save_deps looked at. If no compile gets a
+# PCH, there is none. What went wrong is in $W/draft/log.
 write_record() {
 	local args=() d rc
+	# The finished build was moved, so a link to its old place would now lead to the new one.
+	while IFS= read -r d; do ln -sfn "$2${d#*$'\t'}" "${d%%$'\t'*}"; done < <([[ $2 == "$B" ]] || find "$2/work" -type l -lname "$B/*" -printf '%p\t%l\n' | awk -F'\t' -v n=${#B} '{ print $1 "\t" substr($2, n + 1) }')
 	while IFS= read -r d; do args+=(--build-dir "$d"); done < <(find "$B/work" -name build.ninja -type f -printf '%h\n')
 	rm -rf "$W/draft"; mkdir -p "${1%/*}" "$W/draft/pch" "$W/draft/headers"
-	((${#args[@]} == 0)) || "$PLAN" --dir "$W/draft/pch" --headers "$W/draft/headers" --work "$B/work" "${args[@]}" -j "${JOBS:-8}" --deps "$W/deps" --write-record "$1" > "$W/draft/log" 2>&1
+	((${#args[@]} == 0)) || "$PLAN" --dir "$W/draft/pch" --headers "$W/draft/headers" --work "$B/work" "${args[@]}" -j "${JOBS:-8}" --deps "$W/deps" --built "$2/work" --write-record "$1" > "$W/draft/log" 2>&1
 	rc=$?; rm -rf "$W/draft/pch"; return $rc
 }
 
@@ -114,7 +117,7 @@ cp "$O/test-hemod/nin/nin-1.ebuild" "$O/test-hemod/nin/nin-2.ebuild"
 local B=$W/record/portage/test-hemod/nin-1; mkdir -p "$W/record"
 PORTAGE_CONFIGROOT=$C PORTAGE_TMPDIR=$W/record PORTAGE_USERNAME=$(id -un) PORTAGE_GRPNAME=$(id -gn) FEATURES="-ccache -userpriv -usersandbox -network-sandbox -ipc-sandbox -pid-sandbox -userfetch -xattr" \
 	ebuild "$O/test-hemod/nin/nin-1.ebuild" clean configure > "$W/record/log" 2>&1 && ninja -C "$B/work/b" >> "$W/record/log" 2>&1 && save_deps "$B" &&
-	write_record "$C/verified/test-hemod/nin-1.txt" || { echo "no record for the tests:"; tail -20 "$W/record/log" "$W/draft/log"; exit 1; }
+	write_record "$C/verified/test-hemod/nin-1.txt" "$B" || { echo "no record for the tests:"; tail -20 "$W/record/log" "$W/draft/log"; exit 1; }
 }
 
 # Makes a copy of this system's Portage configuration in $W/config, for building
@@ -145,5 +148,5 @@ with() {
 	rm -f "$PE"; [[ ! -f $C/package.env.orig ]] || cp "$C/package.env.orig" "$PE"
 	echo "=$CAT/$PF $variant-test.conf" >> "$PE"
 	PORTAGE_CONFIGROOT=$C PORTAGE_TMPDIR=$W/tmp PORTAGE_USERNAME=$(id -un) PORTAGE_GRPNAME=$(id -gn) MAKEOPTS=-j$JOBS NINJAOPTS=-j$JOBS CCACHE_DISABLE=1 HEMOD_SHM_ROOT=$(readlink "$SHM") \
-	FEATURES="-ccache -buildpkg -userpriv -usersandbox -network-sandbox -ipc-sandbox -pid-sandbox -userfetch -xattr -test" ebuild "$E" "$@"
+	FEATURES="-ccache -distcc -distcc-pump -icecream -buildpkg -userpriv -usersandbox -network-sandbox -ipc-sandbox -pid-sandbox -userfetch -xattr -test" ebuild "$E" "$@"
 }

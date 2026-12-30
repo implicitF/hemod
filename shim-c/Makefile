@@ -5,14 +5,14 @@ B        := build
 
 all: $(B)/hemocc $(B)/hemocc++ $(B)/hemod-key
 
-$(B)/hemocc: $(B)/main.o $(B)/key.o $(B)/sha256.o
+$(B)/hemocc: $(B)/main.o $(B)/key.o $(B)/reads.o $(B)/sha256.o
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
 
 # One program; it looks at the name it was called by.
 $(B)/hemocc++: $(B)/hemocc
 	ln -sf hemocc $@
 
-$(B)/hemod-key: $(B)/hemod-key.o $(B)/key.o $(B)/sha256.o
+$(B)/hemod-key: $(B)/hemod-key.o $(B)/key.o $(B)/reads.o $(B)/sha256.o
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
 
 $(B)/%.o: src/%.c $(wildcard src/*.h) Makefile | $(B)

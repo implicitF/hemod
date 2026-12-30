@@ -26,7 +26,7 @@ project() {
 }
 # plan DIR [OPTIONS]: plan it into $SHM/DIR
 plan() { local d=$1; shift; mkdir -p "$SHM/$d" "$W/$d/headers"; "$PLAN" --dir "$SHM/$d" --headers "$W/$d/headers" --work "$W/$d" --build-dir "$W/$d/b" -j 8 "${@:---no-record}" > "$W/$d/plan.log" 2>&1; }
-planned() { [[ -e $SHM/$1/index ]] && tail -n +2 "$SHM/$1/index" | cut -f2 | xargs -n1 basename | sort | tr '\n' ' '; }
+planned() { [[ -e $SHM/$1/index ]] && tail -n +3 "$SHM/$1/index" | cut -f2 | xargs -n1 basename | sort | tr '\n' ' '; }
 sums() { (cd "$1/b" && sha256sum $(ls *.o | grep -vx timed.o)); }
 clean() { rm -f "$1"/b/*.o "$1"/b/.ninja_* "$1/gen.h" "$1/untold.h"; }
 build() { ninja -C "$1/b" -k 0 > "$1/log" 2>&1; }
@@ -75,7 +75,7 @@ cp "$SHM/one/index" index1; clean one; build one; rm -rf "$SHM/one"; plan one
 yes "the same plan when the generated files already exist" cmp index1 "$SHM/one/index"
 rm -rf "$SHM/one"; is "deleting the PCHs doesn't make Ninja rebuild" "$(ninja -C one/b -n | tail -1)" "ninja: no work to do."
 # Each trap has to be real: with a hand-made index that lists it, the object changes or the compile is repeated.
-plan one; key=$(sed -n 2p "$SHM/one/index" | cut -f1); { echo hemod-index-1; for t in $traps; do printf '%s\t../%s.cpp\n' "$key" $t; done; } > forced; mv -f forced "$SHM/one/index"
+plan one; key=$(sed -n 3p "$SHM/one/index" | cut -f1); { head -2 "$SHM/one/index"; for t in $traps; do printf '%s\t../%s.cpp\t-\n' "$key" $t; done; } > forced; mv -f forced "$SHM/one/index"
 clean one; HEMOD_DIR=$SHM/one build one; differ=$(sums one | diff ref - | grep '^>' | awk '{print $3}'; cut -f1 "$SHM/one/failed" 2>/dev/null | xargs -rn1 basename)
 for t in $traps; do has "the trap works: $t" "$differ" "$t."; done
 
@@ -169,7 +169,7 @@ for d in x y; do
 	sed -i "s#\.\./multi/$d/#../#; s#^build multi/$d/#build #" "multi/$d/b/build.ninja"; build multi/$d; sums multi/$d > ref.$d; clean multi/$d
 done
 mkdir -p "$SHM/multi" multi/headers; rm -f log/*; "$PLAN" --dir "$SHM/multi" --headers "$W/multi/headers" --work "$W/multi" --build-dir "$W/multi/x/b" --build-dir "$W/multi/y/b" -j 8 --no-record > multi/log
-is "each set of flags gets its own PCH ($y)" "$(ls "$SHM"/multi/*.pch | wc -l) $(tail -n +2 "$SHM/multi/index" | wc -l)" "2 10"
+is "each set of flags gets its own PCH ($y)" "$(ls "$SHM"/multi/*.pch | wc -l) $(tail -n +3 "$SHM/multi/index" | wc -l)" "2 10"
 for d in x y; do HEMOD_DIR=$SHM/multi build multi/$d; is "directory $d: every compile uses it, with the same objects" "$(ls log | wc -l) $(sums multi/$d | diff ref.$d - | wc -l) $(ls "$SHM/multi" | grep -c failed)" "5 0 0"; rm -f log/*; done
 
 echo "records"
@@ -181,10 +181,13 @@ echo 'inline int helper() { return 4; }' > locked/moc_helper.h; echo '#include "
 sed -i '1i #include <rare.h>' locked/a.cpp; echo 'int r() { return rare(); }' >> locked/a.cpp; sed -i '/made.h/d' locked/b.cpp
 echo 'inline int own() { return 3; }' > locked/own.h; echo "#define TOP \"$W/locked\"" > locked/made.h # as configure does
 project locked "-O2 -isystem $W/sys2" locked/{a,b,c,d,e}.cpp; sed -i 's#\.\./locked/#../#; s#^build locked/#build #' locked/b/build.ninja
-build locked; { echo "build-dir $W/locked/b"; ninja -C locked/b -t deps; } > deps
-lock() { clean "$1"; plan "$1" --deps "$W/deps" --write-record "$W/$2"; }
-lock locked rec; is "a record is written" "$? $(planned locked)" "0 a.cpp b.cpp c.cpp d.cpp e.cpp "; cp "$SHM/locked/index" index2
+# built DIR: builds it, and keeps that and what its compiles read in DIR.built and DIR.deps, for its record.
+built() { build "$1"; { echo "build-dir $W/$1/b"; ninja -C "$1/b" -t deps; } > "$1.deps"; rm -rf "$1.built"; cp -r "$1" "$1.built"; }
+lock() { clean "$1"; plan "$1" --deps "$W/$1.deps" --built "$W/$1.built" --write-record "$W/$2"; }
+built locked
+lock locked rec; is "a record is written" "$? $(planned locked)" "0 a.cpp b.cpp c.cpp d.cpp e.cpp "; cp "$SHM/locked/index" index2; cp "$SHM"/locked/*.pch.d locked.list
 yes "it has every file that Clang read, and no path of this place" test "$(grep -c '^file .*sys2/\(common\|second\).h$' rec) $(grep -c '^read .* \(WORK/[a-e].cpp\|WORK/own.h\|WORK/made.h\|/.*/sys2/rare.h\)$' rec) $(grep -c "$W/locked" rec) $(grep -c 'gen.h' rec)" = "2 8 0 0"
+is "... and for each source what its compile read, as hemocc++ will find it" "$(grep -cE '^source     [0-9a-f]{64} WORK/[a-e].cpp$' rec) $(grep -c '^made ' rec)" "5 0"
 is "... and Clang itself, not only its small program" "$(grep -c '^program .*/libclang-cpp' rec) $(sed -n 's/^program    \([0-9a-f]*\) \(.*\)/\1  \2/p' rec | sha256sum -c 2>/dev/null | grep -c OK)" "1 $(grep -c ^program rec)"
 rm -rf "$SHM/locked"; plan locked --record "$W/rec"; yes "the same plan with the record" cmp index2 "$SHM/locked/index"
 mkdir else; cp -r locked else/; sed -i "s#$W/locked#$W/else/locked#" else/locked/made.h; clean else/locked; plan else/locked --record "$W/rec"
@@ -194,6 +197,7 @@ printf '#!/bin/bash\nexec clang++ -DFROM_CONFIG "$@"\n' > config; sed 's/exec cl
 drift() {
 	local n=$1 why=$2; mkdir -p "drift/$n"; cp -r locked rec sys2 "drift/$n/"; (
 		cd "drift/$n" || exit 1; sed -i "s#$W/sys2#$W/drift/$n/sys2#g" locked/b/build.ninja rec; sed -i "s#$W/locked#$W/drift/$n/locked#" locked/made.h; clean locked
+		a=$(printf '%s\0' "$PWD" "$W/locked.list" 4 locked/{a.cpp,own.h,made.h} sys2/rare.h | "$BIN/hemod-key" --reads "$PWD/locked" "$PWD/locked" "$PWD/locked" | head -1); sed -i "s#^source .* WORK/a.cpp#source     $a WORK/a.cpp#" rec # because of the other path to sys2
 		eval "$3"; mkdir -p "$SHM/drift-$n" locked/headers; echo old > "$SHM/drift-$n/index"; echo old > "$SHM/drift-$n/x.pch"
 		"$PLAN" --dir "$SHM/drift-$n" --headers "$PWD/locked/headers" --work "$PWD/locked" --build-dir "$PWD/locked/b" -j 4 --record "$PWD/rec" > log 2>&1; echo "$?" > rc; grep '^  stale: ' log > why
 		HEMOD_DIR=$SHM/drift-$n ninja -C locked/b >> log 2>&1; sums locked > with; clean locked; env -u HEMOD_DIR ninja -C locked/b >> log 2>&1; sums locked | diff - with > differs ); }
@@ -220,27 +224,71 @@ cases=(
 )
 export HEMOD_REAL_CXX=$W/cxx; mkdir drift
 for c in "${cases[@]}"; do IFS='|' read -r n why cmd <<<"$c"; drift "$n" "$why" "$cmd" & (( ++running % 6 )) || wait; done; wait
-is "nothing changed: all get their PCH" "$(cat drift/none/rc drift/none/why drift/none/differs) $(wc -l < "$SHM/drift-none/index")" "0 6"
+is "nothing changed: all get their PCH, and read the same" "$(cat drift/none/rc drift/none/why drift/none/differs) $(wc -l < "$SHM/drift-none/index") $(ls "$SHM/drift-none" | grep -c changed)" "0 7 0"
 for c in "${cases[@]:1}"; do IFS='|' read -r n why cmd <<<"$c"
 	has "drift ($n): says why" "$(cat "drift/$n/why")" "$why"
 	is "... no PCH, nothing left, and the same objects as Clang alone" "$(cat "drift/$n/rc") $(ls "$SHM/drift-$n" | wc -l) $(wc -l < "drift/$n/differs") $(wc -l < "drift/$n/with")" "0 0 0 $([[ $n == source ]] && echo 4 || echo 5)"
 done
 # Two targets can compile the same source, with other headers. And CMake's own step reads all sources before that.
-cp -r locked twice; clean twice; printf '#ifdef TWICE\n#include "twice.h"\n#endif\n' >> twice/d.cpp; echo 'inline int twice() { return 5; }' > twice/twice.h; echo > sys2/tool.h
+cp -r locked twice; clean twice; sed -i "s#$W/locked#$W/twice#" twice/made.h; printf '#ifdef TWICE\n#include "twice.h"\n#endif\n' >> twice/d.cpp; echo 'inline int twice() { return 5; }' > twice/twice.h; echo > sys2/tool.h
 { sed -n '/^rule cxx/,/deps = gcc/p' twice/b/build.ninja | sed 's/^rule cxx/rule two/; s/ -O2 / -O2 -DTWICE /'; for f in a b c d e; do echo "build two_$f.o: two ../$f.cpp || ../gen.h"; done
   printf 'rule auto\n  command = echo "x_autogen/stamp: ../a.cpp ../b.cpp ../c.cpp ../d.cpp ../e.cpp %s" > $out.d; touch $out\n  depfile = $out.d\n  deps = gcc\nbuild x_autogen/stamp: auto\nbuild ../gen.h2: phony x_autogen/stamp\n' "$W/sys2/tool.h"; } >> twice/b/build.ninja
-ninja -C twice/b x_autogen/stamp a.o b.o c.o d.o e.o > twice/log 2>&1; build twice; { echo "build-dir $W/twice/b"; ninja -C twice/b -t deps; } > deps.twice
-clean twice; plan twice --deps "$W/deps.twice" --write-record "$W/rec.twice"
-is "a source in two targets: the record has what each of them reads, and nothing that only other steps read" "$(planned twice | wc -w) $(grep -c '^read .*WORK/twice.h' rec.twice) $(grep -c tool.h rec.twice) $(grep -c 'tool.h' deps.twice)" "10 1 0 1"
+ninja -C twice/b x_autogen/stamp a.o b.o c.o d.o e.o > twice/log 2>&1; built twice; lock twice rec.twice
+is "a source in two targets: the record has what each of them reads, and nothing that only other steps read" "$(planned twice | wc -w) $(grep -c '^read .*WORK/twice.h' rec.twice) $(grep -c tool.h rec.twice) $(grep -c 'tool.h' twice.deps)" "10 1 0 1"
+plan twice --record "$W/rec.twice"; rm -f log/*; HEMOD_DIR=$SHM/twice build twice; is "... and all read the same in a build" "$(ls log | wc -l) $(ls "$SHM/twice" | grep -c 'changed\|failed')" "5 0"; clean twice
 echo '// more' >> twice/twice.h; plan twice --record "$W/rec.twice"; has "... and a change in either is noticed" "$(planned twice)$(< twice/plan.log)" "0 of 10 C++ compiles can use a PCH, because the package's record is stale"
 # With fewer jobs there are fewer PCHs. That isn't drift, and each compile still has one that was compared.
-for d in x y; do build multi/$d; done; for d in x y; do echo "build-dir $W/multi/$d/b"; ninja -C multi/$d/b -t deps; done > deps.multi
+for d in x y; do built multi/$d; done; cat multi/{x,y}.deps > deps.multi; mkdir multi.built; mv multi/{x,y}.built multi.built/; mv multi.built/x.built multi.built/x; mv multi.built/y.built multi.built/y
 multi() { rm -rf "$SHM/multi"; mkdir "$SHM/multi"; "$PLAN" --dir "$SHM/multi" --headers "$W/multi/headers" --work "$W/multi" --build-dir "$W/multi/x/b" --build-dir "$W/multi/y/b" "$@" > multi/log; echo "$? $(ls "$SHM"/multi/*.pch 2>/dev/null | wc -l) $(grep -c stale multi/log)"; }
-is "a record of two PCHs, made with one job" "$(multi -j 1 --deps "$W/deps.multi" --write-record "$W/rec.multi") $(grep -c '^pch ' rec.multi)" "0 2 0 2"
+is "a record of two PCHs, made with one job" "$(multi -j 1 --deps "$W/deps.multi" --built "$W/multi.built" --write-record "$W/rec.multi") $(grep -c '^pch ' rec.multi)" "0 2 0 2"
 is "... with two jobs both are used, with one job one, and it isn't stale" "$(multi -j 2 --record "$W/rec.multi"), $(multi -j 1 --record "$W/rec.multi")" "0 2 0, 0 1 0"
 is "... --pchs sets the number instead, and 0 means as many as jobs" "$(multi -j 1 --pchs 2 --record "$W/rec.multi"), $(multi -j 2 --pchs 1 --record "$W/rec.multi"), $(multi -j 1 --pchs 0 --record "$W/rec.multi")" "0 2 0, 0 1 0, 0 1 0"
 is "... but without the second directory, it is" "$("$PLAN" --dir "$SHM/multi" --headers "$W/multi/headers" --work "$W/multi" --build-dir "$W/multi/x/b" -j 2 --record "$W/rec.multi" | grep -c 'stale: no PCH any more for ')" 1
-printf '#!/bin/bash\n[[ ! ${CCACHE_NODISABLE+set} && $CCACHE_DISABLE == 1 ]] || echo "$*" >> %s/cached\nexec clang++ "$@"\n' "$W" > nocache; chmod +x nocache
+printf '#!/bin/bash\n[[ ! ${CCACHE_NODISABLE+set} && $CCACHE_DISABLE == 1 && ! ${CCACHE_PREFIX-none} ]] || echo "$*" >> %s/cached\nexec clang++ "$@"\n' "$W" > nocache; chmod +x nocache
 rm -rf "$SHM/locked"; HEMOD_REAL_CXX=$W/nocache CCACHE_NODISABLE=1 plan locked --record "$W/rec"; is "the planner's own compiles never go to ccache" "$(planned locked | wc -w) $(cat cached 2>/dev/null)" "5 "
-for a in "--deps $W/deps" "--record $W/rec --no-record" "--write-record $W/x" "--record rec"; do plan locked $a; is "options \"${a//$W\//}\": refused" "$? $(ls x 2>/dev/null)" "1 "; done
+for a in "--deps $W/locked.deps" "--record $W/rec --no-record" "--write-record $W/x" "--write-record $W/x --deps $W/locked.deps" "--record rec"; do plan locked $a; is "options \"${a//$W\//}\": refused" "$? $(ls x 2>/dev/null)" "1 "; done
+
+echo "what only shows during the build"
+# Five sources that share headers, and r.cpp, which reads one more. After the comparison,
+# that one asks if std::map is complete, which it only is through the PCH. So a wrong
+# answer gives another object, without any message.
+printf '#pragma once\ninline int rare() { return 1; }\n' > rare.h; inc='#include <vector>\n#include <string>\n'
+use='int r(std::vector<int> &v, std::string &m) { m += "x"; return v[2] + rare(); }\n'
+ask='namespace std { template <class K, class V, class C, class A> class map; }
+template <class T, class = decltype(sizeof(T))> int pick(T *) { return 2; }
+int pick(...);
+using M = std::map<int, int, std::less<int>, std::allocator<std::pair<const int, int>>>;
+inline int rare() { return pick(static_cast<M *>(nullptr)); }\n'
+late() { # late NAME DEPFLAG [INPUTS]: such a project
+	mkdir -p "$1"/{b,sys,local}
+	for f in a b c d e; do printf '#include <vector>\n#include <string>\n#include <map>\nint %s(std::vector<int> &v, std::map<int, std::string> &m) { m[1] = "x"; return v[2] + v.back(); }\n' $f > "$1/$f.cpp"; done
+	{ printf 'rule cxx\n  command = %s -O2 -isystem ../local -isystem ../sys -I.. -I. %s -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n' "$BIN/hemocc++" "$2"
+	  for f in a b c d e; do printf 'build %s.o: cxx ../%s.cpp || r.o\n' $f $f; done; printf 'build r.o: cxx ../r.cpp%s\n' "$3"; } > "$1/b/build.ninja" # r.o first
+}
+late hides -MD; cp rare.h hides/sys/; printf "$inc#include <rare.h>\n$use" > hides/r.cpp
+late found -MD; printf "$inc#if __has_include(<rare.h>)\n#include <rare.h>\n#else\ninline int rare() { return 1; }\n#endif\n$use" > found/r.cpp
+late moc -MD ' | r.moc'; printf "$inc#include \"r.moc\"\n$use" > moc/r.cpp; printf 'rule moc\n  command = sh ../moc.sh > $out\nbuild r.moc: moc ../r.cpp\n' >> moc/b/build.ninja; echo 'cat ../../rare.h' > moc/moc.sh
+late untold -MD ' | stamp'; printf "$inc#if 1\n#include \"untold.h\"\n#endif\n$use" > untold/r.cpp; printf 'rule gen\n  command = sh ../gen.sh; touch $out\nbuild stamp: gen\n' >> untold/b/build.ninja; echo 'cat ../../rare.h > ../untold.h' > untold/gen.sh
+late linked -MD; mkdir -p linked/common/compat; ln -s common/compat linked/compat; echo '#include "../settings.h"' > linked/compat/rare.h; cp rare.h linked/settings.h; cp rare.h linked/common/; mv linked/common/{rare,settings}.h; printf "$inc#include \"compat/rare.h\"\n$use" > linked/r.cpp
+late mmd -MMD; cp rare.h mmd/sys/; cp hides/r.cpp mmd/
+wash() { rm -rf "$1"/b/{*.o,.ninja*,*.moc,stamp} "$1/untold.h"; }
+change_hides() { printf "$ask" > hides/local/rare.h; }; change_found() { printf "$ask" > found/sys/rare.h; }
+change_linked() { printf "$ask" > linked/common/settings.h; }; change_moc() { printf "$ask" > moc/next; echo 'cat ../next' > moc/moc.sh; }; change_untold() { printf "$ask" > untold/next; echo 'cat ../next > ../untold.h' > untold/gen.sh; }
+for n in hides found moc untold linked mmd; do (
+	wash $n; built $n; wash $n; plan $n --deps "$W/$n.deps" --built "$W/$n.built" --write-record "$W/$n.rec"; planned $n > $n/first; [[ $n != mmd ]] || exit
+	rm -rf "$SHM/$n"; plan $n --record "$W/$n.rec"; HEMOD_DIR=$SHM/$n build $n; ls "$SHM/$n" | grep -c changed > $n/same
+	rm -rf "$SHM/$n"; change_$n; wash $n; build $n; sums $n > $n/right; wash $n; plan $n --record "$W/$n.rec"; grep -c '^  stale' $n/plan.log > $n/stale; planned $n > $n/again; cp "$SHM/$n/index" $n/index
+	mkdir $n/log2; sed "s#$W/log#$W/$n/log2#" cxx > $n/cxx; chmod +x $n/cxx # part of the key, so it needs its own plan
+	rm -rf "$SHM/$n"; export HEMOD_REAL_CXX=$W/$n/cxx; plan $n --record "$W/$n.rec"; HEMOD_DIR=$SHM/$n build $n; sums $n | diff $n/right - | wc -l > $n/differs; ls $n/log2 | tr '\n' ' ' > $n/used; ls "$SHM/$n" | sed 's/^[0-9a-f]*[.]/KEY./' | sort | tr '\n' ' ' > $n/left
+) & done; wait
+all="a.cpp b.cpp c.cpp d.cpp e.cpp r.cpp "
+says() { case $1 in hides) echo "a new header hides an old one";; found) echo "__has_include finds a new header";; moc) echo "a build step makes another file";; untold) echo "... also one that Ninja doesn't know about";; esac; }
+for n in hides found moc untold; do
+	is "$(says $n): the planner can't know yet" "$(cat $n/first $n/same $n/stale $n/again)" "$all"$'0\n0\n'"$all"
+	is "... but the compile notices. All objects are as without hemod, and no later one uses the PCH" "$(cat $n/differs $n/used $n/left)" $'0\n'"r.cpp KEY.pch KEY.pch.d changed "
+done
+is "a header behind a linked directory and ..: Ninja names another one" "$(cat linked/first linked/stale linked/again) $(grep -c '^read .* WORK/settings.h$' linked.rec) $(grep -c 'common/settings.h' linked.rec)" "$all"$'0\n'"$all 1 0"
+is "... so this compile never keeps its PCH, changed or not" "$(cat linked/same linked/differs linked/used linked/left)" $'1\n0\n'"r.cpp KEY.pch KEY.pch.d changed "
+is "the record has what the build makes" "$(sed -n 's/^made       [0-9a-f]\{64\} //p' moc.rec untold.rec | tr '\n' ' ')$(grep -c '^made' hides.rec)" "WORK/b/r.moc WORK/untold.h 0"
+is "with -MMD, which leaves out system headers: no PCH at all" "$(cat mmd/first)$(grep -c "6, has an option hemod doesn't know to be safe: -MMD" mmd/plan.log)" 1
 finish

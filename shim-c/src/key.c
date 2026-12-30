@@ -20,9 +20,10 @@ static const char *const ENV[] = {
 	"CPATH", "CPLUS_INCLUDE_PATH", "CLANG_NO_DEFAULT_CONFIG", "HOME", "SOURCE_DATE_EPOCH", "HEMOD_REAL_CXX", NULL,
 };
 
-/* Options that only say where output goes. The value 1 means the next argument belongs to it. */
+/* Options that only say where output goes. The value 1 means the next argument belongs to it.
+ * Not -MMD: its list of what the compile read has no system headers. */
 static const struct { const char *name; int values; } DROP[] = {
-	{ "-c", 0 }, { "-MD", 0 }, { "-MMD", 0 }, { "-MP", 0 },
+	{ "-c", 0 }, { "-MD", 0 }, { "-MP", 0 },
 	{ "-o", 1 }, { "-MF", 1 }, { "-MT", 1 }, { "-MQ", 1 },
 };
 
@@ -151,7 +152,7 @@ void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *
 {
 	const char *slash = argc > 0 ? strrchr(argv[0], '/') : NULL, *v;
 	struct sha256 s;
-	bool compiles = false;
+	bool compiles = false, lists = false;
 	int n = 0;
 
 	*out = (struct hemod_key){ 0 };
@@ -195,7 +196,10 @@ void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *
 			if (strcmp(a, DROP[d].name) == 0) {
 				dropped = true;
 				compiles |= d == 0;
+				lists |= d == 1;
 				i += DROP[d].values;
+				if (strcmp(a, "-MF") == 0)
+					out->deps = argv[i]; /* NULL if it is missing */
 			}
 		}
 		if (i >= argc) {
@@ -236,6 +240,11 @@ void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *
 	}
 	if (!compiles || !out->source) {
 		out->reason = "not a plain compile to an object file";
+		return;
+	}
+	/* Without that list, no one could tell if it read what was compared. */
+	if (!lists || !out->deps) {
+		out->reason = "doesn't list what it reads, with -MD and -MF";
 		return;
 	}
 	sha256_hex(&s, out->key);

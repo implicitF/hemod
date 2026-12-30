@@ -55,17 +55,18 @@ declare -A failed; for ((i = 0; i <= ROUNDS; i++)); do
 	for v in $variants; do
 		rm -rf "$B"; cp -a "$W/$v" "$B"; rm -f "$W/end" "$W/plan"
 		if [[ $i$v == 0hemod* && ! -e $C/verified/$CAT/$PF.txt ]]; then # needs a record, made from the first build with Clang alone
-			write_record "$C/verified/$CAT/$PF.txt" || { cat "$W/draft/log"; echo "$CAT/$PF: no record"; exit 1; }
+			write_record "$C/verified/$CAT/$PF.txt" "$W/built" || { cat "$W/draft/log"; echo "$CAT/$PF: no record"; exit 1; }
 			[[ -e $C/verified/$CAT/$PF.txt ]] || { echo "$CAT/$PF: no compile can use a PCH, so hemod would do nothing"; exit 1; }
 		fi
 		load=$(cut -d' ' -f1 /proc/loadavg)
 		sync; memory_start
 		with "$v" compile install > "$W/log" 2>&1; rc=$?; memory_end; [[ $rc == 0 && -s $W/end ]] || fail "$v: build failed"
-		[[ $i$v != 0clang ]] || save_deps "$B"
+		[[ $i$v != 0clang ]] || { save_deps "$B"; mkdir "$W/built"; cp -a "$B/work" "$W/built/"; }
 		if [[ $v == hemod* ]]; then # is this the time of what it says?
 			cp "$B/temp/hemod-plan.log" "$W/plan" || fail "hemod: its planner didn't run"
 			cp "$W/plan" "$W/$v.plan"; ! grep '^  stale: ' "$W/plan" || fail "hemod: its record is stale"
 			[[ $(< "$W/plan") == [1-9]* ]] || fail "hemod: no compile got a PCH"
+			[[ ! -e $B/temp/hemod-changed.log ]] || fail "hemod: a compile read something else than in its record"
 			failed[$v]=$((failed[$v] + $(cat "$B/temp/hemod-failed.log" 2>/dev/null | wc -l))) # in all rounds
 		else
 			! hemod_ran "$W/log" || fail "$v: hemod was on"

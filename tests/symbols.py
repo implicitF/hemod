@@ -73,7 +73,7 @@ def references(ir):
 
 
 def calls(plan_dir, build_dirs):
-    index = {tuple(l.rstrip("\n").split("\t")) for l in open(plan_dir + "/index") if "\t" in l}
+    index = {tuple(l.split("\t")[:2]) for l in open(plan_dir + "/index").readlines()[2:]} # after two header lines
     clang = os.environ.get("HEMOD_REAL_CXX") or "clang++"
     env = dict(os.environ, CCACHE_DISABLE="1")
     env.pop("HEMOD_DIR", None)
