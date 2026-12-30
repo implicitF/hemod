@@ -17,7 +17,10 @@ out=$2 E=$3 PF=$(basename "$3" .ebuild) CAT=$(basename "$(dirname "$(dirname "$3
 ! grep -qP "^\Q$CAT/$PF\E\t" "$out/compared.tsv" 2>/dev/null || exit 0
 log=$out/log/${CAT}_$PF start=$SECONDS
 VERIFIED=$out/verified "$here/../../tests/compare-package.sh" --record "$E" > "$log" 2>&1 < /dev/null; rc=$?
+why=$(grep '^  FAIL' "$log" | grep -v 'FAIL  recorded$' | sed 's/^  FAIL  //' | paste -sd';')
 if [[ $rc == 0 ]]; then result=pass
 elif grep -q ' build failed$' "$log"; then result=$(grep -o '[a-z]* build failed$' "$log" | tail -1)
+elif ! grep -q '^compare-package.sh: ' "$log"; then result=stopped why=$(tail -1 "$log")
+elif [[ -z $why ]]; then result="no record" why=$(grep -A1 'FAIL  recorded$' "$log" | tail -1 | sed 's/^ *//')
 else result=fail; fi
-printf '%s\t%s\t%s\t%s\n' "$CAT/$PF" "$result" "$((SECONDS - start))" "$(grep '^  FAIL' "$log" | grep -v 'FAIL  recorded$' | sed 's/^  FAIL  //' | paste -sd';')" >> "$out/compared.tsv"
+printf '%s\t%s\t%s\t%s\n' "$CAT/$PF" "$result" "$((SECONDS - start))" "$why" >> "$out/compared.tsv"

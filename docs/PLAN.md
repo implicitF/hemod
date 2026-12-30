@@ -31,9 +31,11 @@ The first version of this plan had a background daemon that counted includes as 
 
 ```text
 hemod/
+├── Makefile                # Builds and installs everything
 ├── bench/
 │   ├── m0/                 # Milestone 0: benchmark script and raw results
-│   └── m2/                 # Milestone 2: src_compile with and without hemod
+│   ├── m2/                 # Milestone 2: src_compile with and without hemod
+│   └── m4/                 # Milestone 4: survey, comparison and benchmark of many packages, with results
 ├── shim-c/                 # Milestone 1: hemocc and hemocc++, one small C program
 │   ├── Makefile
 │   └── src/
@@ -52,7 +54,7 @@ hemod/
 │       ├── run.blood       # Runs other programs. The tests replace it
 │       └── main.blood      # Puts it together
 ├── planner-rust/           # Milestone 5, only if needed
-├── tests/                  # Wrapper, planner, hooks, and whole-package comparison
+├── tests/                  # Wrapper, planner, hooks, whole-package comparison, and a Gentoo VM
 ├── verified/               # One record per compared package version: the result, and its lock
 └── portage/
     ├── bashrc              # pre_src_compile / post_src_compile hooks and cleanup
@@ -150,7 +152,7 @@ A comparison only says something about the exact input it was made with. In test
 * **All or nothing:** one difference, and the whole package builds with Clang alone. The build log says what changed, and that the package has to be compared again.
 * **Not a difference:** the work directory, in arguments and in the package's own files; the build date in `SOURCE_DATE_EPOCH`; colours and line widths of messages; the paths of outputs. PCHs that this machine leaves out because of `-j` or little memory aren't one either: each compile that still gets a PCH gets the one that was compared.
 * **Files that the build itself makes** aren't in it, because they may not exist yet when the planner runs. They follow from files that are, from the package's other sources, and from the programs that make them.
-* **A record fits one kind of system.** An update of Clang, GCC, glibc, the kernel headers or Qt makes it stale, and so does another processor with `-march=native`. The ones in `verified/` are examples of what was compared for this project. `tests/compare-package.sh --record` makes one for yours.
+* **A record fits one system, not one kind of system.** An update of Clang, GCC, glibc, the kernel headers or Qt makes it stale, and so does another processor with `-march=native`. Other installed packages are enough, too: the virtual system of Milestone 4 has the same builds of Clang, glibc and Qt as the one that made the records, but no `dev-cpp/tbb`. libstdc++ reads TBB's headers if they are there, although nothing depends on them, so every KDE record was stale. That is right, because the compiles do read something else. The ones in `verified/` are examples of what was compared for this project. `tests/compare-package.sh --record` makes one for yours.
 * **A record has to be usable:** `tests/compare-package.sh` configures the package once more, without its fixed build date, and only keeps the record if that build would accept it. A package that writes the time into a header can't have one.
 * **Cost:** the check adds about 20 ms to the planner's 1.7 s for `kwidgetsaddons`, because it runs next to the search for headers. A stale record is noticed after 0.2 s, before any PCH is built.
 

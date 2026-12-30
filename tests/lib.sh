@@ -137,7 +137,9 @@ SHM=$W/shm; ln -sT "$(mktemp -d /dev/shm/hemodtest-XXXXXX)" "$SHM"
 # the same path, because it can end up in the files.
 with() {
 	local variant=$1; shift
-	cp "$C/package.env.orig" "$PE" 2>/dev/null; echo "=$CAT/$PF $variant-test.conf" >> "$PE"
-	PORTAGE_CONFIGROOT=$C PORTAGE_TMPDIR=$W/tmp PORTAGE_USERNAME=$(id -un) PORTAGE_GRPNAME=$(id -gn) MAKEOPTS=-j$JOBS CCACHE_DISABLE=1 HEMOD_SHM_ROOT=$(readlink "$SHM") \
+	# Only this variant's line. Portage would apply those of earlier variants, too.
+	rm -f "$PE"; [[ ! -f $C/package.env.orig ]] || cp "$C/package.env.orig" "$PE"
+	echo "=$CAT/$PF $variant-test.conf" >> "$PE"
+	PORTAGE_CONFIGROOT=$C PORTAGE_TMPDIR=$W/tmp PORTAGE_USERNAME=$(id -un) PORTAGE_GRPNAME=$(id -gn) MAKEOPTS=-j$JOBS NINJAOPTS=-j$JOBS CCACHE_DISABLE=1 HEMOD_SHM_ROOT=$(readlink "$SHM") \
 	FEATURES="-ccache -buildpkg -userpriv -usersandbox -network-sandbox -ipc-sandbox -pid-sandbox -userfetch -xattr -test" ebuild "$E" "$@"
 }

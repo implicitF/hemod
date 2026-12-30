@@ -460,7 +460,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
             p.lock.sources.sort()
         }
         p.lock.headers = c.names.clone()
-        report.groups.push("${p.group.key}: ${p.sources.len()} compiles, ${c.names.len()} of ${p.names.len()} common headers: ${std.text.join(c.names, " ")}")
+        report.groups.push("${p.group.key}: ${p.sources.len()} sources, ${c.names.len()} of ${p.names.len()} common headers: ${std.text.join(c.names, " ")}")
         p.empty = empty_source(c)
         ready.push(move p)
     }

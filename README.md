@@ -43,13 +43,34 @@ None, until you say so. A package only gets precompiled headers if:
 
 [`portage/hemod.allow`](portage/hemod.allow) lists the versions that were checked, and [`verified/`](verified) has the record for each. It says whether any object or installed file differs, and whether any function calls something else. It also locks what that result depends on: Clang itself, the flags, and a checksum of every file that those compiles read. After an update of Clang, GCC, glibc or Qt, or with a patch of your own, the record is stale. The package then builds normally, and Portage shows what changed.
 
-The records here fit the machine they were made on. To make one for yours:
+The records here only fit the machine they were made on. Even a system with the same Clang, glibc and Qt can have other packages whose headers get used, so make your own. That is part of the next section.
 
-```sh
-tests/compare-package.sh --record /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
-```
+`hemod` doesn't use ccache for compiles with a precompiled header, so if you often build the same version again, plain Clang with ccache can be faster.
 
-The result is written to `verified/`. `hemod` doesn't use ccache for compiles with a precompiled header, so if you often build the same version again, plain Clang with ccache can be faster.
+## Try it on your system
+
+So far `hemod` has only been used in a virtual Gentoo system, where `tests/vm.sh` does the same steps as below. It needs Clang, Ninja and [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26.
+
+1. As your normal user, compare the package. This builds it twice in a scratch directory and installs nothing. Its build dependencies have to be installed and its source downloaded.
+
+   ```sh
+   tests/compare-package.sh --record /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
+   ```
+
+   If it passes, the record is in `verified/CATEGORY/PACKAGE-VERSION.txt`. If it doesn't, leave the package alone.
+2. Install `hemod` to `/usr/local` with `make`, and then `make install` as root.
+3. Turn it on for that package, as root:
+
+   ```sh
+   echo 'source /usr/local/share/hemod/bashrc' >> /etc/portage/bashrc    # below any hooks of your own
+   mkdir -p /etc/portage/env /etc/portage/package.env /etc/portage/hemod.verified/CATEGORY
+   cp /usr/local/share/hemod/hemod.conf /etc/portage/env/
+   echo '=CATEGORY/PACKAGE-VERSION hemod.conf' >> /etc/portage/package.env/hemod
+   echo 'CATEGORY/PACKAGE-VERSION' >> /etc/portage/hemod.allow
+   cp verified/CATEGORY/PACKAGE-VERSION.txt /etc/portage/hemod.verified/CATEGORY/
+   ```
+
+The build log then has a line such as `hemod: 85 of 92 C++ compiles can use a PCH`. This also builds the package with Clang instead of GCC. To turn `hemod` off again, remove the line from `package.env`. To remove it, first delete the `source` line from `bashrc`, and then run `make uninstall`.
 
 ## Why it needs care
 
@@ -59,7 +80,7 @@ Gentoo also turns precompiled headers off on purpose in its build scripts. Pleas
 
 ## Run the tests
 
-They need Gentoo, Clang, Ninja, a C compiler and [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26, run as a normal user, and don't touch `/etc/portage`. All but the last take less than a minute each.
+They need Gentoo, Clang, Ninja, a C compiler and [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26, run as a normal user, and don't touch `/etc/portage`. All but `vm.sh` and `compare-package.sh` take less than a minute each.
 
 ```sh
 tests/shim.sh           # the wrapper and the key
@@ -69,11 +90,10 @@ tests/plan.sh           # planner and wrapper together, on small projects
 tests/symbols.sh        # the check for functions that call something else
 tests/compare.sh        # compare-package.sh notices faults
 tests/allowlist.sh      # every package in the allowlist has a record that passed
+tests/vm.sh DIR         # hemod installed and used in a virtual Gentoo system, see tests/vm/build.sh
 make -C planner-blood check   # the planner's own tests
 tests/compare-package.sh FILE.ebuild   # a whole package, with and without hemod
 ```
-
-`hemod` hasn't been tried on a real installed system. Please don't enable it on one yet.
 
 ## Repeat the benchmarks
 
