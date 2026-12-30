@@ -1,5 +1,6 @@
 /* hemod-key [--flags] [-C DIR] -- hemocc++ ARGS...
  * hemod-key --batch < COMPILES
+ * hemod-key --reads GIVEN REAL NOW < LISTS
  *
  * Prints "KEY<TAB>SOURCE" for a compile that may use a PCH, and "-<TAB>REASON"
  * for any other. This is how the planner gets keys, so it can't disagree with
@@ -9,9 +10,14 @@
  * by a NUL byte. These are the ones to build the PCH with.
  * --batch reads many compiles, each as DIR, the number of arguments, and the
  * arguments starting with hemocc++, all followed by a NUL byte. It prints one
- * line for each, in the same order. */
+ * line for each, in the same order.
+ * --reads is for writing a record. It gets what each compile read: its DIR, Clang's
+ * list for its PCH, the number of files, and the files, all followed by a NUL byte. It
+ * prints the checksum that hemocc++ compares, and then the lines it is made of. See
+ * reads.h for these and the three directories. */
 #define _GNU_SOURCE
 #include "key.h"
+#include "reads.h"
 
 #include <limits.h>
 #include <stdbool.h>
@@ -22,7 +28,7 @@
 
 static int usage(void)
 {
-	fprintf(stderr, "usage: hemod-key [--flags] [-C DIR] -- hemocc++ ARGS...\n       hemod-key --batch < COMPILES\n");
+	fprintf(stderr, "usage: hemod-key [--flags] [-C DIR] -- hemocc++ ARGS...\n       hemod-key --batch < COMPILES\n       hemod-key --reads GIVEN REAL NOW < LISTS\n");
 	return 2;
 }
 
@@ -50,10 +56,11 @@ static void print(const struct hemod_key *k)
 	putchar('\n');
 }
 
-static int batch(void)
+/* All of stdin, which has to end with a NUL byte if there is anything. */
+static char *input(char **end)
 {
 	size_t size = 0, room = 1 << 20;
-	char *data = malloc(room), cwd[PATH_MAX];
+	char *data = malloc(room);
 
 	for (size_t n; data && (n = fread(data + size, 1, room - size, stdin)) > 0;) {
 		size += n;
@@ -62,9 +69,54 @@ static int batch(void)
 	}
 	if (!data || ferror(stdin) || (size && data[size - 1])) {
 		fprintf(stderr, "hemod-key: can't read the list of compiles\n");
-		return 2;
+		return NULL;
 	}
-	for (char *p = data, *end = data + size; p < end;) {
+	*end = data + size;
+	return data;
+}
+
+static int reads(const struct hemod_work *w)
+{
+	char *end, *data = input(&end);
+
+	if (!data)
+		return 2;
+	for (char *p = data; p < end;) {
+		struct hemod_files read = { 0 }, in_pch = { 0 };
+		char *dir = p, *list = dir + strlen(dir) + 1, *count = list < end ? list + strlen(list) + 1 : end, *rest = NULL, sum[65];
+		long n = count < end ? strtol(count, &rest, 10) : -1;
+		const char *failed = NULL;
+		bool ok = n >= 0 && rest != count && !*rest;
+
+		if (ok)
+			p = count + strlen(count) + 1;
+		for (; ok && n > 0; n--, p += strlen(p) + 1)
+			ok = p < end && hemod_add(&read, dir, p);
+		if (!ok) {
+			fprintf(stderr, "hemod-key: the list of compiles is damaged\n");
+			return 2;
+		}
+		char *lines = hemod_add_list(&in_pch, dir, list) ? hemod_reads(&read, &in_pch, w, sum, &failed) : NULL;
+		if (!lines) {
+			fprintf(stderr, "hemod-key: can't read %s\n", failed ? failed : list);
+			return 2;
+		}
+		printf("%s\n%s", sum, lines);
+		free(lines);
+		hemod_free(&read);
+		hemod_free(&in_pch);
+	}
+	free(data);
+	return 0;
+}
+
+static int batch(void)
+{
+	char *end, *data = input(&end), cwd[PATH_MAX];
+
+	if (!data)
+		return 2;
+	for (char *p = data; p < end;) {
 		char *dir = p, *count = dir + strlen(dir) + 1, *rest;
 		long argc = count < end ? strtol(count, &rest, 10) : 0;
 		if (argc < 1 || argc > INT_MAX - 1 || *rest) {
@@ -101,6 +153,8 @@ int main(int argc, char **argv)
 
 	if (argc == 2 && strcmp(argv[1], "--batch") == 0) {
 		result = batch();
+	} else if (argc == 5 && strcmp(argv[1], "--reads") == 0) {
+		result = reads(&(struct hemod_work){ argv[2], argv[3], argv[4] });
 	} else {
 		bool want_flags = i < argc && strcmp(argv[i], "--flags") == 0;
 		i += want_flags;

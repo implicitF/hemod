@@ -102,6 +102,21 @@ _hemod_start_planner() {
 	exec {lock}<&-
 }
 
+# Compare what a compile read, as hemocc++ wrote it down, with the package's record. Both
+# have a checksum and a name in each line, but only a name for files outside the package,
+# which the planner has checked already.
+_hemod_what_changed() {
+	awk 'FNR == 1 { file++ }
+		file == 1 { if (/^(file|read|made) /) known[substr($0, 77)] = substr($0, 12, 64); next }
+		FNR == 1 { next }
+		/^- / { name = substr($0, 3); if (!(name in known)) { print name " wasn\047t read then"; n++ } next }
+		{ name = substr($0, 66) }
+		!(name in known) { print name " wasn\047t read then"; n++; next }
+		known[name] != substr($0, 1, 64) { print name " changed"; n++ }
+		END { if (!n) print "other files of those in the record" }
+	' "${HEMOD_VERIFIED}/${CATEGORY}/${PF}.txt" "${T}/hemod-changed.log" 2>/dev/null
+}
+
 # Wait for the planner, so that nothing writes to the directory while it is
 # removed. It only takes a moment: a planner still at work here means the build
 # ended early. Then say how it went. Only for the user the build runs as.
@@ -117,6 +132,14 @@ _hemod_finish_planner() {
 		while IFS= read -r line; do [[ ${line} != "  stale: "* ]] || ewarn "hemod:   ${line#  stale: }"; done < "${T}/hemod-plan.log"
 		_hemod_how_to_verify
 		[[ ! ${_HEMOD_EARLIER} ]] || _hemod_earlier_attempt
+	fi
+	if [[ -f ${dir}/changed && ! -L ${dir}/changed ]]; then
+		cp -- "${dir}/changed" "${T}/hemod-changed.log"
+		read -r line < "${T}/hemod-changed.log"
+		ewarn "hemod: ${line} read something else than when ${CATEGORY}/${PF} was compared. So it was"
+		ewarn "hemod: compiled again without a precompiled header, and no later file got one:"
+		while IFS= read -r line; do ewarn "hemod:   ${line}"; done < <(_hemod_what_changed)
+		_hemod_how_to_verify
 	fi
 	if [[ -s ${dir}/failed ]]; then
 		cp -- "${dir}/failed" "${T}/hemod-failed.log"
@@ -138,6 +161,17 @@ _hemod_allowed() {
 	return 1
 }
 
+# Does another computer compile parts of this package? Say with which program. Portage
+# turns them on in FEATURES, but they can also be in front of the compiler in PATH.
+_hemod_distributed() {
+	local word real
+	real=$(readlink -f -- "$(type -P "${HEMOD_REAL_CXX:-clang++}")")
+	for word in ${FEATURES} "${real##*/}"; do
+		case ${word} in distcc*|icecream|icecc*) echo "${word}"; return 0 ;; esac
+	done
+	return 1
+}
+
 hemod_setup() {
 	[[ ${HEMOD_ENABLE} == yes && -d ${T} ]] || return 0
 	hemod_cleanup # from an earlier attempt in the same build directory, or an earlier call
@@ -154,7 +188,12 @@ hemod_setup() {
 		return 0
 	fi
 
-	local dir
+	local dir other
+	if other=$(_hemod_distributed); then
+		ewarn "hemod: no precompiled headers, because ${other} can compile on other computers, and those don't have them"
+		[[ ! ${_HEMOD_EARLIER} ]] || _hemod_earlier_attempt
+		return 0
+	fi
 	_hemod_new_dir || { ewarn "hemod: no directory in /dev/shm, building without it"; return 0; }
 	if ln -sT "${dir}" "${T}/hemod" && [[ ! -L ${T}/hemod-headers ]] && mkdir -p "${T}/hemod-headers"; then
 		# Umbrella headers go in hemod-headers, which outlives the compile phase.

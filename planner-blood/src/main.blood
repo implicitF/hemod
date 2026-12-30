@@ -25,12 +25,14 @@ pub struct Args {
     // One of these three, so that a check can't be left out by mistake.
     @cli.Command(long: "record", help: "Plan nothing unless everything is as in this record", value_name: "FILE", default: "")
     record: str,
-    @cli.Command(long: "write-record", help: "Write a record of this plan. Needs --deps", value_name: "FILE", default: "")
+    @cli.Command(long: "write-record", help: "Write a record of this plan. Needs --deps and --built", value_name: "FILE", default: "")
     write_record: str,
     @cli.Command(long: "no-record", help: "Don't check anything. Only for hemod's own tests")
     no_record: bool,
     @cli.Command(long: "deps", help: "What the compiles read: 'build-dir DIR' and the output of 'ninja -t deps' there, for each directory", value_name: "FILE", default: "")
     deps: str,
+    @cli.Command(long: "built", help: "Where the work directory of that finished build is now", value_name: "DIR", default: "")
+    built: str,
 }
 
 @derive(std.Show)
@@ -82,11 +84,14 @@ struct Plan {
     lock: Pch,
 }
 
+/// Its prefix would run even if it is disabled, and distcc has no use for a PCH.
+fn past_ccache() -> Vec<(str, str)> { [("CCACHE_DISABLE", "1"), ("CCACHE_PREFIX", "")] }
+
 fn clang(p: Plan, flags: Vec<str>, more: Vec<str>) -> Req {
     let argv: Vec<str> = [p.group.argv[0].clone()]
     for f in flags { argv.push(f.clone()) }
     for m in more { argv.push(m.clone()) }
-    Req { argv, cwd: p.group.dir.clone(), set_env: [("CCACHE_DISABLE", "1")] }
+    Req { argv, cwd: p.group.dir.clone(), set_env: past_ccache() }
 }
 
 /// The hemod-key that was installed with this hemocc++.
@@ -285,11 +290,11 @@ fn makes_debug_info(flags: Vec<str>) -> bool { flags.view_of().any { f => f.star
 pub fn plan(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError } {
     let paths: Vec<str> = [a.dir.clone(), a.headers.clone(), a.work.clone()]
     for d in a.build_dir { paths.push(d.clone()) }
-    for p in [a.record.clone(), a.write_record.clone(), a.deps.clone()] { if !p.is_empty() { paths.push(p.clone()) } }
+    for p in [a.record.clone(), a.write_record.clone(), a.deps.clone(), a.built.clone()] { if !p.is_empty() { paths.push(p.clone()) } }
     for p in paths { if !p.starts_with("/") { fail PlanError.Relative { path: p.clone() } } }
     let modes: u64 = 0
     for x in [!a.record.is_empty(), !a.write_record.is_empty(), a.no_record] { if x { modes += 1 } }
-    if modes != 1 || a.write_record.is_empty() != a.deps.is_empty() { fail PlanError.NoRecord }
+    if modes != 1 || a.write_record.is_empty() != a.deps.is_empty() || a.deps.is_empty() != a.built.is_empty() { fail PlanError.NoRecord }
     // Whatever happens now, nothing of an earlier plan may be used.
     remove_quiet(std.path.join(a.dir, "index"))
     sweep(a.dir, Set.new<str>())
@@ -349,7 +354,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
         asks.push(Req { argv, cwd: g.dir.clone() })
     }
     // Which Clang is this, behind hemocc++ and maybe ccache?
-    if locks { asks.push(Req { argv: [found[0].argv[0].clone(), "-###", "-c", "-x", "c++", "/dev/null", "-o", "/dev/null"], cwd: "/", set_env: [("CCACHE_DISABLE", "1")] }) }
+    if locks { asks.push(Req { argv: [found[0].argv[0].clone(), "-###", "-c", "-x", "c++", "/dev/null", "-o", "/dev/null"], cwd: "/", set_env: past_ccache() }) }
     let answers = Runner.run_all(asks, a.jobs)?
     let real_work = std.sys.Fs.resolve(a.work) ?? a.work.clone()
     let work = Work { given: a.work.clone(), real: real_work.clone() }
@@ -509,8 +514,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
     let results = Runner.run_all(builds, a.jobs)?
     let clean = test_pchs(a, ready)?
     let keep = Set.new<str>()
-    let lines: Vec<str> = []
-    let planned = Set.new<str>() // by object, because two targets can compile one source with the same flags
+    let used: Vec<u64> = []
     for i in 0..ready.len() {
         let key = ready[i].group.key.clone()
         let there = try { std.sys.Fs.stat(std.path.join(a.dir, "$key.pch"))?.len } catch { std.sys.IoError { .. } => 0 }
@@ -534,15 +538,14 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
                 let files = files_in(work, ready[i], std.path.join(a.dir, "$key.pch.d"), std.path.join(a.headers, "$key.h"))?
                 if checks { for r in ready[i].lock.changed_files(files) { report.stale.push(r.clone()) } } else { ready[i].lock.files = files }
             }
-            for o in ready[i].group.objects { if (ready[i].sources.view_of().any { s => s.name == o.0 }) { let _ = planned.insert("${ready[i].group.dir}\n${o.1}") } }
             let _ = keep.insert("$key.pch")
+            let _ = keep.insert("$key.pch.d") // hemocc++ needs to know what is in it
             report.bytes += size
             report.pchs += 1
-            for s in ready[i].sources { lines.push("$key\t${s.name}") }
+            used.push(i)
         }
         note(mut report.why, ready[i].lock.unused, if ready[i].lock.unused.is_empty() { 0 } else { ready[i].sources.len() })
     }
-    let count = planned.len()
     if !report.stale.is_empty() {
         report.pchs = 0
         report.bytes = 0
@@ -552,11 +555,20 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
     }
     sweep(a.dir, keep)
     if !a.write_record.is_empty() {
+        let read = what_was_read(a, tool, work, mut ready, used)?
         for p in ready { now.pchs.push(p.lock.clone()) }
-        now.read = other_files(a, work, now, made, move planned)?
+        sort_files(work, made, read, mut now)?
         std.sys.Fs.write_atomic(a.write_record, std.bytes.of_str(now.render()).view_of())?
     }
-    if !lines.is_empty() { publish(std.path.join(a.dir, "index"), std.bytes.of_str(render(lines)).view_of())? }
+    let lines: Vec<str> = []
+    let count: u64 = 0
+    for i in used {
+        for s in ready[i].sources {
+            lines.push("${ready[i].group.key}\t${s.name}\t${ready[i].lock.reads_of(work.hide(from_dir(ready[i].group.dir, s.name)))}")
+            count += ready[i].objects_of(s.name).len()
+        }
+    }
+    if !lines.is_empty() { publish(std.path.join(a.dir, "index"), std.bytes.of_str(render(work, lines)).view_of())? }
     report.planned = count
     report
 }
@@ -571,20 +583,65 @@ fn files_in(work: Work, p: Plan, list: str, umbrella: str) -> Vec<str> needs { s
     all
 }
 
-/// The other files that the compiles with a PCH read, with their checksums. Not
-/// those that the build makes, which aren't there yet: they come from others.
-fn other_files(a: Args, work: Work, now: Lock, made: Set<str>, move planned: Set<str>) -> Vec<str> needs { std.sys.Fs } fails { PlanError, std.sys.IoError } {
-    let read = files_read(std.sys.decode_utf8_lossy(std.sys.Fs.read(a.deps)?), mut planned)
-    for x in planned.items_view() { fail PlanError.Record { why: "--deps doesn't say what ${x.replace("\n", ": ")} reads" } }
+/// The objects made from a source. Two targets can compile one with the same flags.
+fn Plan.objects_of(p: Plan, source: str) -> Vec<str> { [o.1.clone() for o in p.group.objects if o.0 == source] }
+
+/// Fills in the checksums of what each compile with a PCH read, and returns the lines
+/// that they are made of (see `reads.h`).
+fn what_was_read(a: Args, tool: str, work: Work, mut plans: Vec<Plan>, used: Vec<u64>) -> Set<str> needs { Runner, std.sys.Fs } fails { PlanError, std.sys.IoError } {
+    let read = files_read(std.sys.decode_utf8_lossy(std.sys.Fs.read(a.deps)?))
+    let compiles: Vec<(str, str, Vec<str>)> = []
+    let of: Vec<(u64, str)> = []
+    for i in used {
+        let g = plans[i].group.clone()
+        for s in plans[i].sources {
+            for o in plans[i].objects_of(s.name) {
+                let files = read.lookup_str("${g.dir}\n$o") ?? fail PlanError.Record { why: "--deps doesn't say what ${g.dir}: $o reads" }
+                compiles.push((g.dir.clone(), std.path.join(a.dir, "${g.key}.pch.d"), files))
+                of.push((i, work.hide(from_dir(g.dir, s.name))))
+            }
+        }
+    }
+    let lines = Set.new<str>()
+    if compiles.is_empty() { return lines }
+    let r = Runner.run(Req { argv: [tool.clone(), "--reads", work.given.clone(), work.real.clone(), a.built.clone()], cwd: "/", stdin: lists(compiles) })?
+    if !r.ok() { fail PlanError.Record { why: text_of(r.err).trim().clone() } }
+    let sums: Map<str, str> = Map.new()
+    let n: u64 = 0
+    for l in text_of(r.out).lines() {
+        if l.contains(" ") {
+            let _ = lines.insert(l.clone())
+            continue
+        }
+        if n == of.len() { fail PlanError.Record { why: "hemod-key gave another number of answers" } }
+        let source = "${of[n].0} ${of[n].1}"
+        if (sums.lookup_str(source) ?? l.clone()) != l { fail PlanError.Record { why: "two compiles of ${of[n].1} with the same flags read other files" } }
+        sums.insert(source, l.clone())
+        n += 1
+    }
+    if n != of.len() { fail PlanError.Record { why: "hemod-key gave another number of answers" } }
+    for i in used { plans[i].lock.reads = [sums.lookup_str("$i $s") ?? "" for s in plans[i].lock.sources] }
+    lines
+}
+
+/// Puts what the compiles read into the record. What is there already, with the same
+/// contents as after the build, can be checked before each build. The rest is made by
+/// the build, whether Ninja knows about it or not.
+fn sort_files(work: Work, made: Set<str>, lines: Set<str>, mut now: Lock) needs { std.sys.Fs } fails { PlanError, std.sys.IoError } {
     let known = Set.new<str>()
     for p in now.pchs { for f in p.files { let _ = known.insert(path_of(f)) } }
-    let all: Vec<str> = []
-    for f in read.items_view() {
-        if known.contains(work.hide(f)) || made.contains(f) || !(std.sys.Fs.exists(f) ?? false) { continue }
-        all.push(work.sum(f) ?? fail std.sys.io(std.sys.IoKind.Invalid, f))
+    for l in lines.items_view() {
+        if l.starts_with("- ") {
+            let path = l[2..l.len()].clone()
+            if !known.contains(path) { now.read.push(work.sum(path) ?? fail PlanError.Record { why: "a compile read $path, which is gone" }) }
+            continue
+        }
+        let path = work.show(path_of(l))
+        let there = if made.contains(path) || !std.sys.Fs.exists(path)? { "" } else { work.sum(path) ?? fail PlanError.Record { why: "$path can't be read" } }
+        if there != l { now.made.push(l.clone()) } else if !known.contains(path_of(l)) { now.read.push(l.clone()) }
     }
-    all.sort_by { x, y => path_of(x).cmp(path_of(y)) }
-    all
+    now.read.sort_by { x, y => path_of(x).cmp(path_of(y)) }
+    now.made.sort_by { x, y => path_of(x).cmp(path_of(y)) }
 }
 
 /// Compiles an almost empty source with and without each PCH, and compares the
@@ -640,7 +697,7 @@ pub fn main() -> u8 {
                 PlanError.Relative { path } => fatal("$path is not an absolute path"),
                 PlanError.Key { why } => fatal("hemod-key failed: ${why.trim()}"),
                 PlanError.Io { err } => fatal("${err.path}: ${err.kind}"),
-                PlanError.NoRecord => fatal("needs one of --record, --write-record with --deps, and --no-record"),
+                PlanError.NoRecord => fatal("needs one of --record, --write-record with --deps and --built, and --no-record"),
                 PlanError.Record { why } => fatal("no record: $why"),
                 std.sys.IoError { kind, path } => fatal("$path: $kind"),
             }

@@ -140,6 +140,23 @@ pub fn batch(units: Vec<Unit>) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move b)
 }
 
+/// The input for `hemod-key --reads`: for each compile its directory, Clang's list for
+/// its PCH, and the files it read.
+pub fn lists(compiles: Vec<(str, str, Vec<str>)>) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for c in compiles {
+        for s in [c.0.clone(), c.1.clone(), "${c.2.len()}"] {
+            b.push_str(s)
+            b.push_byte(0u8)
+        }
+        for f in c.2 {
+            b.push_str(f)
+            b.push_byte(0u8)
+        }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
 /// Groups the units by the keys `hemod-key` gave them, one line per unit.
 /// `.None` if the lines don't match the units.
 pub fn group(units: Vec<Unit>, keys: str, mut why: Map<str, u64>) -> Option<Vec<Group>> {

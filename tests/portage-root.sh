@@ -52,7 +52,7 @@ has "emerge: gone in src_install, headers still there" "$(log ok)" "install dir=
 yes "emerge: installs the package" test -f "$W/ok/root/usr/share/hemodtest/a.o"
 is "emerge: nothing left in /dev/shm" "$(left ok)" 0
 is "a package file that replaces our cleanup: nothing left in /dev/shm" "$(rc own) $(left own)" "0 0"
-has "with the planner, userpriv and the sandboxes: uses a PCH" "$(rc nin) $(log nin)" "after: KEY.pch index planning"
+has "with the planner, userpriv and the sandboxes: uses a PCH" "$(rc nin) $(log nin)" "after: KEY.pch KEY.pch.d index planning"
 has "... says how it went" "$(log nin)" "hemod: 6 of 6 C++ compiles can use a PCH"
 no "... without a sandbox violation" grep -qi "access violation" "$W/nin/log"
 is "... and leaves nothing in /dev/shm" "$(left nin) $(gone early)" "0 0"

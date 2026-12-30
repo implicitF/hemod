@@ -9,8 +9,12 @@ pub struct Lock {
     /// `SUM PATH` of Clang and its libraries. A new revision of the package has the same version.
     pub programs: Vec<str> = [],
     pub pchs: Vec<Pch> = [],
-    /// `SUM PATH` of everything else that the compiles with a PCH read.
+    /// `SUM PATH` of everything else that the compiles with a PCH read, and that is
+    /// there before the build.
     pub read: Vec<str> = [],
+    /// The same for what the build makes. The planner can't check these. hemocc++ does,
+    /// with the checksums in `Pch.reads`. The list is for the hook, to say what changed.
+    pub made: Vec<str> = [],
 }
 
 pub struct Pch {
@@ -21,6 +25,9 @@ pub struct Pch {
     /// The headers it is made of, in order.
     pub headers: Vec<str>,
     pub sources: Vec<str>,
+    /// For each source, the checksum of all that its compile read, from `hemod-key
+    /// --reads`. Empty if this PCH isn't used.
+    pub reads: Vec<str> = [],
     /// `SUM PATH` of every file in it.
     pub files: Vec<str> = [],
 }
@@ -28,8 +35,9 @@ pub struct Pch {
 @derive(std.Show)
 pub enum RecordError { Bad { why: str } }
 
-/// Records in another format are never accepted.
-const FORMAT: str = "1"
+/// Records in another format are never accepted. Also raise this if a PCH is made or used
+/// in another way, because what was compared doesn't hold for that.
+const FORMAT: str = "2"
 const SUM: u64 = 64
 /// The work directory in a file's contents. No source has this by itself.
 const MARK: str = "\u{0}WORK\u{0}"
@@ -169,25 +177,25 @@ pub fn dependencies(text: str, dir: str) -> Vec<str> {
     files
 }
 
-/// What the compiles of these objects read, from `ninja -t deps` of a finished
-/// build. `planned` has `DIR<newline>OBJECT` for each, and loses those it finds.
-/// A line `build-dir DIR` comes before the output for each directory. Going by the
-/// sources wouldn't do: CMake's own steps read them too, and two targets can compile
-/// the same one with other headers.
-pub fn files_read(deps: str, mut planned: Set<str>) -> Set<str> {
-    let found = Set.new<str>()
+/// What the compile of each object read, from `ninja -t deps` of a finished build, by
+/// `DIR<newline>OBJECT`. A line `build-dir DIR` comes before the output for each
+/// directory. Going by the sources wouldn't do: CMake's own steps read them too, and two
+/// targets can compile the same one with other headers.
+pub fn files_read(deps: str) -> Map<str, Vec<str>> {
+    let found: Map<str, Vec<str>> = Map.new()
     let dir = "/"
-    let ours = false
+    let of = ""
     for line in deps.lines() {
         if line.starts_with("    ") {
-            if ours { let _ = found.insert(from_dir(dir, line[4..line.len()].clone())) }
+            let file = from_dir(dir, line[4..line.len()].clone())
+            if !of.is_empty() { let _ = found.update_or_insert_str(of, { => [file.clone()] }) { mut v => v.push(file.clone()) } }
         } else if line.starts_with("build-dir ") {
             dir = line[10..line.len()].clone()
-            ours = false
+            of = ""
         } else {
             // Not an entry that Ninja calls stale: the object is newer than the list.
             let end = line.find(": #deps ") ?? 0
-            ours = line.ends_with("(VALID)") && planned.remove("$dir\n${line[0..end]}")
+            of = if line.ends_with("(VALID)") { "$dir\n${line[0..end]}" } else { "" }
         }
     }
     found
@@ -209,13 +217,14 @@ pub fn Lock.render(l: Lock) -> str {
         let b = entry("pch", if p.unused.is_empty() { "${p.sources.len()} sources, ${p.headers.len()} headers, ${p.files.len()} files" } else { "unused: ${p.unused}" })
         b.push(entry("args", p.args))
         for h in p.headers { b.push(entry("header", h)) }
-        for x in p.sources { b.push(entry("source", x)) }
+        for i in 0..p.sources.len() { b.push(entry("source", "${if i < p.reads.len() { p.reads[i].clone() } else { "-" }} ${p.sources[i]}")) }
         for f in p.files { b.push(entry("file", f)) }
         blocks.push(b)
     }
     blocks.sort()
     for b in blocks { s.push(b) }
     for f in l.read { s.push(entry("read", f)) }
+    for f in l.made { s.push(entry("made", f)) }
     "${entry("lock", FORMAT)}$s${entry("end", "${s.lines().len()}")}"
 }
 
@@ -237,6 +246,7 @@ pub fn Lock.parse(text: str) -> Lock fails { RecordError } {
             "compiler" => { l.compiler = value.clone(); true },
             "program" => { l.programs.push(value.clone()); is_sum },
             "read" => { l.read.push(value.clone()); is_sum },
+            "made" => { l.made.push(value.clone()); is_sum },
             "pch" => {
                 l.pchs.push(Pch { unused: if value.starts_with("unused: ") { value[8..value.len()].clone() } else { "" }, args: "", headers: [], sources: [] })
                 true
@@ -251,7 +261,14 @@ pub fn Lock.parse(text: str) -> Lock fails { RecordError } {
                 match name {
                     "args" => { l.pchs[p].args = value.clone(); true },
                     "header" => { l.pchs[p].headers.push(value.clone()); true },
-                    "source" => { l.pchs[p].sources.push(value.clone()); true },
+                    "source" => if is_sum {
+                        l.pchs[p].sources.push(path_of(value))
+                        l.pchs[p].reads.push(value[0..SUM].clone())
+                        l.pchs[p].unused.is_empty()
+                    } else { // no compile uses this PCH
+                        l.pchs[p].sources.push(value[std.num.min(2, value.len())..value.len()].clone())
+                        value.starts_with("- ") && !l.pchs[p].unused.is_empty()
+                    },
                     "file" => { l.pchs[p].files.push(value.clone()); is_sum },
                     _ => false,
                 }
@@ -329,6 +346,12 @@ pub fn Lock.match_plan(l: Lock, planned: Vec<Pch>, limited: u64) -> Match {
     for k in 0..l.pchs.len() { if !taken[k] { missing.push(few(l.pchs[k].sources)) } }
     if missing.len() > limited { for x in missing { m.reasons.push("no PCH any more for $x") } }
     m
+}
+
+/// The checksum of what the compile of this source read when it was compared.
+pub fn Pch.reads_of(p: Pch, source: str) -> str {
+    for i in 0..std.num.min(p.sources.len(), p.reads.len()) { if p.sources[i] == source { return p.reads[i].clone() } }
+    "-" // only without a record
 }
 
 /// What is different about the files in a PCH, now that Clang has read them.

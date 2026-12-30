@@ -2,7 +2,8 @@
  *
  * If HEMOD_DIR has an index that lists this compile, hemocc++ adds the PCH that
  * was built for its key. If the compile then fails, it runs again without the
- * PCH, so a problem with a PCH can never break a build.
+ * PCH, so a problem with a PCH can never break a build. The same if it read
+ * anything else than when the package was compared.
  *
  * The real compiler comes from HEMOD_REAL_CC or HEMOD_REAL_CXX, by default
  * "clang" or "clang++". A plain name is looked up in PATH, which is how
@@ -10,6 +11,7 @@
  * compiles with a PCH go past it. */
 #define _GNU_SOURCE
 #include "key.h"
+#include "reads.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -54,24 +56,51 @@ static bool find_in_path(const char *name, char out[PATH_MAX])
 	return false;
 }
 
-/* The index is one header line and then "KEY<TAB>SOURCE" lines. It is complete
- * from the moment it exists, and never changes. */
-static bool in_index(const char *path, const struct hemod_key *k)
+/* What the index says about this compile. */
+struct entry {
+	char given[PATH_MAX], real[PATH_MAX]; /* the work directory */
+	char reads[65];                       /* see reads.h, or "-" if the planner had no record */
+	char pch[PATH_MAX];
+};
+
+/* Copies the text from *p up to the character end, and moves *p after it. */
+static bool take(const char **p, const char *last, char end, char *out, size_t room)
 {
-	static const char header[] = "hemod-index-1\n";
+	const char *stop = memchr(*p, end, (size_t)(last - *p));
+	size_t n = stop ? (size_t)(stop - *p) : 0;
+	if (n == 0 || n >= room)
+		return false;
+	memcpy(out, *p, n);
+	out[n] = 0;
+	*p = stop + 1;
+	return true;
+}
+
+/* The index has two header lines, "hemod-index-2" and "work<TAB>GIVEN<TAB>REAL", and
+ * then "KEY<TAB>SOURCE<TAB>READS" lines. It is complete from the moment it exists, and
+ * never changes. It only goes away, see note_change. */
+static bool in_index(const char *path, const struct hemod_key *k, struct entry *e)
+{
+	static const char header[] = "hemod-index-2\nwork\t";
 	char line[PATH_MAX + 80];
 	struct stat st;
 	bool found = false;
-	int n = snprintf(line, sizeof line, "\n%s\t%s\n", k->key, k->source);
+	int n = snprintf(line, sizeof line, "\n%s\t%s\t", k->key, k->source);
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
 
 	if (fd < 0)
 		return false;
 	if (n > 0 && n < (int)sizeof line && fstat(fd, &st) == 0 && st.st_size > 0) {
-		char *text = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-		if (text != MAP_FAILED)
-			found = (size_t)st.st_size >= sizeof header - 1 && memcmp(text, header, sizeof header - 1) == 0 &&
-				memmem(text, (size_t)st.st_size, line, (size_t)n) != NULL;
+		size_t size = (size_t)st.st_size;
+		const char *text = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0), *p, *at;
+		if (text != MAP_FAILED && size >= sizeof header - 1 && memcmp(text, header, sizeof header - 1) == 0) {
+			p = text + sizeof header - 1;
+			if (take(&p, text + size, '\t', e->given, sizeof e->given) && take(&p, text + size, '\n', e->real, sizeof e->real) &&
+			    (at = memmem(p - 1, size - (size_t)(p - 1 - text), line, (size_t)n))) {
+				at += n;
+				found = take(&at, text + size, '\n', e->reads, sizeof e->reads);
+			}
+		}
 	}
 	close(fd);
 	return found;
@@ -110,17 +139,17 @@ static void wait_for_plan(const char *dir)
 }
 
 /* Finds the PCH for this compile, if there is one. */
-static bool find_pch(int argc, char **argv, const char *dir, struct hemod_key *k, char pch[PATH_MAX])
+static bool find_pch(int argc, char **argv, const char *dir, const char *cwd, struct hemod_key *k, struct entry *e)
 {
-	char cwd[PATH_MAX], index[PATH_MAX];
+	char index[PATH_MAX];
 
-	if (snprintf(index, sizeof index, "%s/index", dir) >= (int)sizeof index || !getcwd(cwd, sizeof cwd))
+	if (snprintf(index, sizeof index, "%s/index", dir) >= (int)sizeof index)
 		return false;
 	hemod_key(argc, argv, cwd, k, NULL);
 	if (k->reason)
 		return false;
 	wait_for_plan(dir);
-	return in_index(index, k) && snprintf(pch, PATH_MAX, "%s/%s.pch", dir, k->key) < PATH_MAX;
+	return in_index(index, k, e) && snprintf(e->pch, sizeof e->pch, "%s/%s.pch", dir, k->key) < (int)sizeof e->pch;
 }
 
 /* One line per failed PCH compile, for the build's summary. */
@@ -140,8 +169,51 @@ static void note_failure(const char *dir, const char *source, int errors)
 	}
 }
 
+/* The compile read something else than when the package was compared. Its result may
+ * still be right, but nobody has checked that. The rest of the build probably has the
+ * same difference, so remove the index, and no other compile starts with a PCH. The
+ * first one leaves what it read in "changed", for the build's summary. */
+static void note_change(const char *dir, const char *source, const char *lines)
+{
+	char path[PATH_MAX];
+	int fd;
+
+	if (snprintf(path, sizeof path, "%s/changed", dir) < (int)sizeof path &&
+	    (fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)) >= 0) {
+		if (dprintf(fd, "%s\n%s", source, lines ? lines : "") < 0)
+			perror("hemocc++: note_change");
+		close(fd);
+	}
+	if (snprintf(path, sizeof path, "%s/index", dir) < (int)sizeof path)
+		unlink(path);
+}
+
+/* Did this compile read the same files, with the same contents, as the one that was
+ * compared? Clang's own list has every file, also one that only __has_include found,
+ * or that a build step made without telling Ninja. Another file in the PCH is the
+ * planner's business: it has compared Clang's list for that before. */
+static bool read_the_same(const struct entry *e, const struct hemod_key *k, const char *cwd, const char *dir)
+{
+	const struct hemod_work work = { e->given, e->real, NULL };
+	struct hemod_files read = { 0 }, in_pch = { 0 };
+	char list[PATH_MAX], sum[65] = "", *lines = NULL;
+	bool same;
+
+	if (strcmp(e->reads, "-") == 0)
+		return true; /* hemod's own tests can plan without a record */
+	if (snprintf(list, sizeof list, "%s.d", e->pch) < (int)sizeof list && hemod_add_list(&in_pch, cwd, list) && hemod_add_list(&read, cwd, k->deps))
+		lines = hemod_reads(&read, &in_pch, &work, sum, NULL);
+	same = lines && strcmp(sum, e->reads) == 0;
+	if (!same)
+		note_change(dir, k->source, lines);
+	free(lines);
+	hemod_free(&read);
+	hemod_free(&in_pch);
+	return same;
+}
+
 /* Runs the compile with the PCH. Returns only if it has to be done again without it. */
-static void compile_with_pch(const char *real, int argc, char **argv, const char *dir, const char *source, char *pch)
+static void compile_with_pch(const char *real, int argc, char **argv, const char *dir, const char *cwd, const struct hemod_key *k, struct entry *e)
 {
 	char **with = calloc((size_t)argc + 3, sizeof *with), buf[65536];
 	int errors = memfd_create("hemocc-errors", MFD_CLOEXEC), status;
@@ -151,7 +223,7 @@ static void compile_with_pch(const char *real, int argc, char **argv, const char
 		return;
 	memcpy(with, argv, (size_t)argc * sizeof *with);
 	with[argc] = (char *)"-include-pch";
-	with[argc + 1] = pch;
+	with[argc + 1] = e->pch;
 	if ((pid = fork()) < 0)
 		return;
 	if (pid == 0) {
@@ -160,6 +232,7 @@ static void compile_with_pch(const char *real, int argc, char **argv, const char
 		 * also the repeat without the PCH, keep using it. */
 		setenv("CCACHE_DISABLE", "1", 1);
 		unsetenv("CCACHE_NODISABLE"); /* would win over CCACHE_DISABLE */
+		setenv("CCACHE_PREFIX", "", 1); /* it would still run that, and distcc can't use a PCH */
 		if (dup2(errors, STDERR_FILENO) >= 0)
 			execv(real, with);
 		_exit(127);
@@ -169,9 +242,11 @@ static void compile_with_pch(const char *real, int argc, char **argv, const char
 			return;
 	if (WIFEXITED(status) && WEXITSTATUS(status) != 0) {
 		/* The second run prints the same errors if they aren't about the PCH. */
-		note_failure(dir, source, errors);
+		note_failure(dir, k->source, errors);
 		return;
 	}
+	if (WIFEXITED(status) && !read_the_same(e, k, cwd, dir))
+		return;
 	lseek(errors, 0, SEEK_SET);
 	for (ssize_t n; (n = read(errors, buf, sizeof buf)) > 0;)
 		for (ssize_t done = 0, w; done < n; done += w)
@@ -192,8 +267,9 @@ int main(int argc, char **argv)
 	const char *var = cxx ? "HEMOD_REAL_CXX" : "HEMOD_REAL_CC";
 	const char *real = getenv(var);
 	const char *dir = getenv("HEMOD_DIR");
-	char found[PATH_MAX], pch[PATH_MAX];
+	char found[PATH_MAX], cwd[PATH_MAX];
 	struct hemod_key k;
+	struct entry e;
 
 	if (!cxx && strcmp(me, "hemocc") != 0) {
 		fprintf(stderr, "hemocc: called as \"%s\", but it only works as hemocc or hemocc++\n", me);
@@ -220,11 +296,11 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	bool hit = cxx && dir && *dir && find_pch(argc, argv, dir, &k, pch);
+	bool hit = cxx && dir && *dir && getcwd(cwd, sizeof cwd) && find_pch(argc, argv, dir, cwd, &k, &e);
 	/* Same argv[0] as a shell would pass: clang and ccache both read it. */
 	argv[0] = (char *)real;
 	if (hit)
-		compile_with_pch(found, argc, argv, dir, k.source, pch);
+		compile_with_pch(found, argc, argv, dir, cwd, &k, &e);
 	execv(found, argv);
 	fprintf(stderr, "%s: can't run %s: %s\n", me, found, strerror(errno));
 	return 1;

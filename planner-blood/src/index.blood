@@ -7,11 +7,12 @@ const SHARE: Percent = 25
 /// A PCH of Qt and standard headers is about 35 MB. Used before the real size is known.
 const TYPICAL: u64 = 64_000_000
 
-/// The index: a header line, then `KEY<TAB>SOURCE` lines. hemocc++ relies on both.
-pub fn render(lines: Vec<str>) -> str {
+/// The index: two header lines, then `KEY<TAB>SOURCE<TAB>READS` lines. hemocc++ relies on
+/// all of them.
+pub fn render(work: Work, lines: Vec<str>) -> str {
     let sorted = lines.clone()
     sorted.sort()
-    let s = "hemod-index-1\n"
+    let s = "hemod-index-2\nwork\t${work.given}\t${work.real}\n"
     for l in sorted { s.push("$l\n") }
     s
 }
