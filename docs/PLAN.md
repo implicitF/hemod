@@ -4,7 +4,7 @@
 **Target Platform:** Gentoo Linux (Portage `src_compile` lifecycle)  
 **Target Hardware:** computers with 4 to 8 threads, such as ThinkPad T440p and T480 laptops, and small virtual machines  
 **Workflow:** Prototype the planner in **Blood** -> measure real packages -> measure on target hardware -> port to **Rust**  
-**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Milestone 4, many packages, is done: `hemod` pays off most with few jobs, and in packages where many files share headers. Milestone 5 has begun: benchmarks on a ThinkPad T480 and with 2 and 4 cores are done. Next are the gaps in the records, and then the port to Rust. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
+**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Milestone 4, many packages, is done: `hemod` pays off most with few jobs, and in packages where many files share headers. Milestone 5 has begun: benchmarks on a ThinkPad T480 and with 2 and 4 cores are done, and four gaps in the records are closed. Next is the port to Rust. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
 
 ---
 
@@ -68,7 +68,8 @@ hemod/
 │   └── src/
 │       ├── main.c          # The wrapper
 │       ├── key.c           # Which compiles may use a PCH, and which may share one
-│       └── hemod-key.c     # Gives the planner access to key.c
+│       ├── reads.c         # One checksum of everything that a compile read
+│       └── hemod-key.c     # Gives the planner access to key.c and reads.c
 ├── planner-blood/          # Milestone 2: hemod-plan prototype
 │   ├── package.blood
 │   └── src/
@@ -115,7 +116,7 @@ The hook in `/etc/portage/bashrc` does the following:
 4. **Picks the headers** for each group of at least 4 files: the system and framework headers that at least 3 of them always include, directly or through the package's own headers, minus those ruled out in section 5. One run of Clang with `-H -fshow-skipped-includes` shows what they lead to.
 5. **Compares everything with the package's record** (see "Records"). If anything is different, it stops here: no index, no PCH.
 6. **Builds one umbrella PCH per group**, in parallel if there are several. Clang lists the files it read for each, and those have to be exactly the recorded ones.
-7. **Writes the index**, `/dev/shm/<ebuild-id>/index`, last and in one step. It is a header line and then one `KEY<TAB>SOURCE` line for each compile, and read-only from then on. A group whose PCH failed to build isn't in it.
+7. **Writes the index**, `/dev/shm/<ebuild-id>/index`, last and in one step. It has two header lines, the format and the work directory, and then one `KEY<TAB>SOURCE<TAB>READS` line for each compile. `READS` is the checksum from the record of what that compile read. A group whose PCH failed to build isn't in it. Clang's list of the files in each PCH stays next to it, as `KEY.pch.d`.
 
 If any of this fails, there is no index and the package builds normally. If the record is stale, the build log says what changed and how to compare the package again. What the planner did, and why it left compiles out, is in `${T}/hemod-plan.log`. Its first line also appears in the build log.
 
@@ -127,10 +128,11 @@ If any of this fails, there is no index and the package builds normally. If the 
 `hemocc++` works out the key for its own command (safety rule 1) and looks up that key and its source file in the index:
 * **Miss, or no index:** `execve` the real compiler with its arguments unchanged.
 * **Hit:** run the real compiler with `-include-pch <path>` added. If that fails, run it once more without the PCH, because a problem with a PCH is a hard error in Clang ([#4](https://github.com/implicitF/hemod/issues/4)). The first run's errors aren't shown, because the second run prints them too if they have another cause. It isn't repeated if Clang was killed by a signal. Failed hits are noted with their first error, and the build ends with a warning that points to `${T}/hemod-failed.log`.
+* **After a hit,** it checks that the compile read the same files as when the package was compared. It takes the list that Clang wrote for Ninja (`-MF`), leaves out the files in the PCH, and compares one checksum with the index. That checksum covers the path of every file, and the contents of those in the work directory. The planner has already checked the contents of the others. If it differs, `hemocc++` compiles again without the PCH and removes the index, so that no later compile starts with one: the rest of the package probably has the same difference, and would only be compiled twice. Compiles that had already finished with a PCH were checked themselves, so they can stay. The build log says which file was new or different.
 
 `hemocc` always passes C compiles through. It exists so that C and C++ use the same compiler family (see "Which Packages").
 
-**ccache:** a compile that gets a PCH runs with `CCACHE_DISABLE=1` and without `CCACHE_NODISABLE`, which would win over it. All others use ccache as usual (see "Which Packages").
+**ccache:** a compile that gets a PCH runs with `CCACHE_DISABLE=1`, without `CCACHE_NODISABLE`, which would win over it, and with an empty `CCACHE_PREFIX`. All others use ccache as usual (see "Which Packages").
 
 ### Step 3: Clean Up (`post_src_compile`)
 The hook deletes `/dev/shm/<ebuild-id>/` and the link, and unsets `HEMOD_DIR`. The umbrella headers stay in `${T}` until Portage removes it.
@@ -173,26 +175,31 @@ A comparison only says something about the exact input it was made with. In test
 | `pch` | How many PCHs there are. One that turned out not to be usable is `unused`, with the reason, and isn't built again. |
 | `args` | For each PCH, the arguments that Clang gives itself when it compiles one of the sources, from `-###`. They include what Gentoo's files in `/etc/clang` add and what `-march=native` means on this processor. |
 | `header`, `file` | The PCH's headers, and every file that Clang read for it, with checksums. |
-| `source` | The sources that use it. |
+| `source` | The sources that use it, each with one checksum of everything that its compile read, apart from the files in the PCH. |
 | `read` | Every other file those compiles read, from Ninja's dependency log of the compared build, with checksums. The planner goes by the object files there. CMake's own steps read the same sources, and two targets can compile one source with different headers. |
+| `made` | Those of them that the build makes, with checksums. They may not exist yet when the planner runs, so it doesn't check them. The checksum in `source` covers them, and these lines are there so that the build log can say which one changed. |
 
-* **All or nothing:** one difference, and the whole package builds with Clang alone. The build log says what changed, and that the package has to be compared again.
+* **All or nothing:** one difference before the build, and the whole package builds with Clang alone. One that only shows during the build ends the use of PCHs there. The build log says what changed, and that the package has to be compared again.
 * **Not a difference:** the work directory, in arguments and in the package's own files; the build date in `SOURCE_DATE_EPOCH`; colours and line widths of messages; the paths of outputs. PCHs that this machine leaves out because of `-j` or little memory aren't one either: each compile that still gets a PCH gets the one that was compared.
-* **Files that the build itself makes** aren't in it, because they may not exist yet when the planner runs. That is a gap, see below.
+* **Another version of `hemod`** can have another format, and then refuses the record. The format's number also has to change if PCHs are ever made or used in another way.
 * **A record fits one system, not one kind of system.** An update of Clang, GCC, glibc, the kernel headers or Qt makes it stale, and so does another processor with `-march=native`. Other installed packages are enough, too: the virtual system of Milestone 4 has the same builds of Clang, glibc and Qt as the one that made the records, but no `dev-cpp/tbb`. libstdc++ reads TBB's headers if they are there, although nothing depends on them, so every KDE record was stale. That is right, because the compiles do read something else. The ones in `verified/` are examples of what was compared for this project. `tests/compare-package.sh --record` makes one for yours.
 * **A record has to be usable:** `tests/compare-package.sh` configures the package once more, without its fixed build date, and only keeps the record if that build would accept it. A package that writes the time into a header can't have one.
 * **Cost:** on the 9950X3D, the check adds about 20 ms to the planner's 1.7 s for `kwidgetsaddons`, because it runs next to the search for headers. A stale record is noticed after 0.2 s, before any PCH is built. On a T480 that takes 0.8 s.
 
-**Known gaps:** in these cases a record is still accepted, although a compile reads something that was never compared. All four were reproduced with small projects, on one computer, and in each the object came out different without a message. The first two need a new format for records, and the second one for the index as well, so they should be closed before the port to Rust.
-* **A new header can hide an old one** ([#35](https://github.com/implicitF/hemod/issues/35)). If an update adds a header with the same name to a directory that Clang searches earlier, the compile reads that one, while the planner still finds the old file unchanged. For headers in a PCH it does notice, because Clang lists what it read. `__has_include` of a file that didn't exist is the same case. *Fix:* also record where the includes that the planner looks up anyway lead to. That leaves open a `__has_include` that includes nothing, and includes that depend on the project's own macros.
-* **Files made during the build** ([#36](https://github.com/implicitF/hemod/issues/36)): the output of `moc` and `uic`, and so `.ui` files as well. In `kwidgetsaddons`, 73 of the 85 sources with a PCH include some. *Fix:* put their checksums into the index, and `hemocc++` checks them before it uses the PCH.
-* **`-MMD`** ([#37](https://github.com/implicitF/hemod/issues/37)) leaves system headers out of Ninja's dependency log, and so out of the record. CMake and Meson don't use it. *Fix:* no PCH for such compiles.
-* **Headers that a build step makes without telling Ninja** ([#38](https://github.com/implicitF/hemod/issues/38)), if they are included inside `#if`. *Fix:* the same checksums, and no record if a file is missing that nobody knows.
+**What only shows during the build:** the planner checks before the build, and can't know what each compile will read. Until 2026-12-30, a record was still accepted in four such cases. All of them were reproduced with small projects, and in each the object came out different without a message. So `hemocc++` checks each compile again when it is done (see step 2). `tests/plan.sh` has a project for each case, and all objects are now as without `hemod`:
+* **A new header hides an old one** ([#35](https://github.com/implicitF/hemod/issues/35)): an update adds a header with the same name to a directory that Clang searches earlier. The same if `__has_include` finds a file that wasn't there.
+* **Files made during the build** ([#36](https://github.com/implicitF/hemod/issues/36)), such as the output of `moc` and `uic`. In `kwidgetsaddons`, 73 of the 85 sources with a PCH include some. With a `moc` that writes one more line, the first compile that read its output noticed. The rest of the package was built without PCHs, and all 92 objects were as without `hemod`.
+* **Headers that a build step makes without telling Ninja** ([#38](https://github.com/implicitF/hemod/issues/38)).
+* **`-MMD`** ([#37](https://github.com/implicitF/hemod/issues/37)) leaves system headers out of the list of what a compile read. CMake and Meson use `-MD`. Compiles with `-MMD`, or without a list, get no PCH.
 
-Two more things that a record doesn't cover: `distcc` and `icecream` could run a compile with a PCH on another computer ([#39](https://github.com/implicitF/hemod/issues/39)), and a package that is updated while another one builds. Within one `emerge`, Portage waits with that by default (`merge-wait` in `FEATURES`), and `hemod` relies on it. Two `emerge` commands at the same time aren't covered.
+The check needs no more runs of Clang and takes well under a millisecond per compile, because Clang writes that list for Ninja anyway. In seven KDE packages, all 326 compiles with a PCH read the same files as without one, apart from those in the PCH.
+
+**`distcc` and `icecream`** could run a compile with a PCH on another computer, which doesn't have it ([#39](https://github.com/implicitF/hemod/issues/39)). So a package gets no PCH if one of them is in `FEATURES` or in front of the compiler in `PATH`, and the build log says so. That was only tested with programs of the same names, because neither is installed here. `CCACHE_PREFIX` is empty for compiles with a PCH, because ccache runs that program even when it is disabled.
+
+**What a record still doesn't cover:** a system header that changes between the planner's check and the compile, because another package is installed in that moment. Within one `emerge`, Portage waits with that by default (`merge-wait` in `FEATURES`), and `hemod` relies on it. Two `emerge` commands at the same time aren't covered.
 
 ### Records from Another Computer
-A comparison builds the package at least twice, which is slow on the computers that `hemod` is for. A fast one can do it for them.
+A comparison builds the package at least twice, which is slow on the computers that `hemod` is for. **Decision (2026-12-30): a slow computer never makes its own records.** They come from a fast computer that compares the package in an exact copy of the slow one's system, or ready-made with a fixed set of packages. The first way is described here. The second doesn't exist yet.
 
 **When it is worth it:** only if the slow computer has to compile the package itself. A comparison builds exactly that version twice. In the same copy, the fast computer could make a binary package of it instead. Installing that takes seconds, where `hemod` still needs about half the time of a normal build or more. So whoever has a fast computer at hand is better off with binary packages.
 
@@ -203,12 +210,11 @@ A comparison builds the package at least twice, which is slow on the computers t
 4. **The records**, copied to `/etc/portage/hemod.verified` on the slow computer, which has the same version of `hemod`. Its planner checks them like its own. If anything differs, the package builds with Clang alone.
 5. **A new copy after each update** of the slow computer. Each computer needs its own copy and its own records.
 
-**What was tried:** a system made from Gentoo's own stage 3 and binary packages with `-march=skylake`, which shares nothing with the 9950X3D's (`tests/target/build.sh`). The 9950X3D made records for `box2d` and `kwidgetsaddons` in it. A virtual machine on the same computer, with Skylake as its processor model, 4 threads and 8 GB, then built both, with and without `hemod` (`tests/target.sh`). All 14 checks passed: both records were accepted, as many compiles used a PCH as recorded, and the installed files were identical. A changed system header and `-march=native` were both refused, with the reason in the build log.
+**What was tried:** a system made from Gentoo's own stage 3 and binary packages with `-march=skylake`, which shares nothing with the 9950X3D's (`tests/target/build.sh`). The 9950X3D made records for `box2d` and `kwidgetsaddons` in it. A virtual machine on the same computer, with Skylake as its processor model, 4 threads and 8 GB, then built both, with and without `hemod` (`tests/target.sh`). That was before records got their present format, and it hasn't been repeated since. All 14 checks passed: both records were accepted, as many compiles used a PCH as recorded, and the installed files were identical. A changed system header and `-march=native` were both refused, with the reason in the build log.
 
 **What is missing:**
-* The known gaps above. They weigh more here, because an exact copy only closes them until the next update of either side.
 * A run with a real laptop, and a script that makes the copy and checks that it is one.
-* Records don't say which version of the planner's PCH options they were made with. So both computers need the same version of `hemod`, and nothing checks that yet.
+* Ready-made records for a fixed set of packages. If every computer installs the same binary packages of Clang, GCC, glibc, Qt and so on, one record fits all of them. That could suit a distribution that compiles only some packages itself.
 * Objects from the two computers must not be compared with each other. Clang calculates constants such as `sin(1.0)` with the C library of the computer it runs on, so they can differ without any PCH. Both builds of a comparison run on the same computer, which is all it needs.
 
 ### Settings
@@ -494,7 +500,7 @@ Seconds of the planner and of Clang are processor time. Next to the build, the p
 * **Tasks:**
   1. **Done:** measure on a T480 and with 2 and 4 cores, the planner and Clang apart, and the limit of one PCH per job.
   2. **Done as a design, tried with two packages:** records that a fast computer makes for a slow one (see "Records from Another Computer" in section 3).
-  3. **Before the port, because some of them change the formats:** close the gaps in the records ([#35](https://github.com/implicitF/hemod/issues/35) to [#39](https://github.com/implicitF/hemod/issues/39)).
+  3. **Done:** close the gaps in the records ([#35](https://github.com/implicitF/hemod/issues/35) to [#39](https://github.com/implicitF/hemod/issues/39)). Records and the index have a new format for that, which the port should keep.
   4. Port `hemod-plan` to Rust with the same formats, so the wrapper doesn't change. It also makes the planner run, and build, on x86-64 processors older than Haswell (see "What It Needs to Run" in section 1).
   5. Run both planners on every Milestone 4 package and compare their indexes.
   6. Use `hemod` on a real system for a while, and measure an older laptop, such as a T440p.
@@ -506,7 +512,7 @@ Seconds of the planner and of Clang are processor time. Next to the build, the p
 
 ### PCH Safety Rules
 Tested with Clang 23.1.6. Breaking rules 1 to 5 can change a program with no error message. For most of them, `tests/plan.sh` has a source that really changes, or no longer compiles, if the rule is ignored.
-1. **Exact key.** The key is the compile's working directory, then every argument after the compiler's name, in order, except `-c`, `-o`, `-MD`, `-MMD`, `-MP`, `-MF`, `-MT`, `-MQ` with their values, and the source file. It also covers the environment variables that change what Clang reads or produces: `CLANG_NO_DEFAULT_CONFIG`, `HOME` (for a user's Clang config file), `SOURCE_DATE_EPOCH` and `HEMOD_REAL_CXX`. The source file is looked up separately. This is defined once, in `shim-c/src/key.c`. The wrapper uses it directly and the planner asks `hemod-key`, so they can't disagree. **Only options on the list in `key.c` are accepted**, and a compile with any other option gets no key. That costs only speed. The first version listed what to refuse instead, and a review found several ways around it, such as `-Wp,-include,FILE` and `--config=FILE`. `CCC_OVERRIDE_OPTIONS` and `@FILE` can add any option, so they are refused too. So are `-frounding-math` and `-ftrapping-math`: even with a PCH built from the same flags, a test program calculated a different number. The working directory matters because Meson uses relative include paths. Clang silently accepts a `-D` present on one side only, different `-I` paths, and missing hardening macros such as `-D_GLIBCXX_ASSERTIONS` ([#3](https://github.com/implicitF/hemod/issues/3)).
+1. **Exact key.** The key is the compile's working directory, then every argument after the compiler's name, in order, except `-c`, `-o`, `-MD`, `-MP`, `-MF`, `-MT`, `-MQ` with their values, and the source file. `-MD` and `-MF` have to be there, because without Clang's list no one could check what the compile read. It also covers the environment variables that change what Clang reads or produces: `CLANG_NO_DEFAULT_CONFIG`, `HOME` (for a user's Clang config file), `SOURCE_DATE_EPOCH` and `HEMOD_REAL_CXX`. The source file is looked up separately. This is defined once, in `shim-c/src/key.c`. The wrapper uses it directly and the planner asks `hemod-key`, so they can't disagree. **Only options on the list in `key.c` are accepted**, and a compile with any other option gets no key. That costs only speed. The first version listed what to refuse instead, and a review found several ways around it, such as `-Wp,-include,FILE` and `--config=FILE`. `CCC_OVERRIDE_OPTIONS` and `@FILE` can add any option, so they are refused too. So are `-frounding-math` and `-ftrapping-math`: even with a PCH built from the same flags, a test program calculated a different number. The working directory matters because Meson uses relative include paths. Clang silently accepts a `-D` present on one side only, different `-I` paths, and missing hardening macros such as `-D_GLIBCXX_ASSERTIONS` ([#3](https://github.com/implicitF/hemod/issues/3)).
 2. **No macros before the shared headers.** Loading the PCH first means its headers never see macros the file sets before including them. Skip a file if there is a `#define`, an `#undef` or a pragma that can change code (such as `#pragma pack`) anywhere before its last system include, if it includes a `config*.h` file, or if the command has a forced `-include` of a project file. In a test, a `config.h` that turned on `_GLIBCXX_ASSERTIONS` lost its effect without a warning ([#3](https://github.com/implicitF/hemod/issues/3)). More cases follow from this:
    * **Project headers** can set macros too. The planner reads all of them that a source includes, and skips the source if any file behind the PCH contains the name of a macro one of them sets, even in a comment. Include guards don't count, because Clang sees those names the same way with a PCH.
    * **Files the build makes** have macros nobody knows yet. Skip sources that include one, except `ui_*.h` made from `.ui` files, which only include Qt headers. Also skip sources that need a header that doesn't exist at all.

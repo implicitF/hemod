@@ -121,7 +121,7 @@ if [[ $record ]]; then
 			echo "package    $CAT/$PF"
 			echo "result     pass"
 			echo "date       $(date -u +%F)"
-			echo "hemod      ${HEMOD_COMMIT:-$(git -C "$ROOT" describe --always --dirty --abbrev=12 2>/dev/null)}"
+			echo "hemod      ${HEMOD_COMMIT:-$(git -C "$ROOT" describe --always --abbrev=12 2>/dev/null)$(git -C "$ROOT" diff --quiet HEAD -- . ':!verified' 2>/dev/null || echo -dirty)}" # records don't count
 			echo "clang      $(clang++ -dumpversion), libstdc++ from GCC $(clang++ -v 2>&1 | sed -n 's/^Selected GCC.*\///p')"
 			echo "flags      $(info CXXFLAGS)"
 			use=${use% }; echo "use        ${use:-none}"

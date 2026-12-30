@@ -136,7 +136,7 @@ _hemod_finish_planner() {
 	if [[ -f ${dir}/changed && ! -L ${dir}/changed ]]; then
 		cp -- "${dir}/changed" "${T}/hemod-changed.log"
 		read -r line < "${T}/hemod-changed.log"
-		ewarn "hemod: ${line} read something else than when ${CATEGORY}/${PF} was compared. So it was"
+		ewarn "hemod: ${line#"${WORKDIR}/"} read something else than when ${CATEGORY}/${PF} was compared. So it was"
 		ewarn "hemod: compiled again without a precompiled header, and no later file got one:"
 		while IFS= read -r line; do ewarn "hemod:   ${line}"; done < <(_hemod_what_changed)
 		_hemod_how_to_verify
