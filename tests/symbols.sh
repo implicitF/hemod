@@ -52,10 +52,12 @@ define internal void @"_ZNK1n3$_1clEv"(ptr %0) #1 {
   call void @_Z5otherv()
 }
 L
-sed 's/3\$_0/4$_15/g; s/3\$_1/3$_0/g; s/@\.str/@.str.7/g' n1.ll > n2.ll; is "only the numbers of unnamed types and texts differ" "$(ir n1.ll n2.ll)" "same 2"
-sed 's/_Z5otherv/_Z5thirdv/' n1.ll > n3.ll; is "one of two unnamed functions calls something else" "$(ir n1.ll n3.ll)" "changed 2"
-sed 's/c"a/c"b/' n1.ll > n3.ll; is "another text" "$(ir n1.ll n3.ll)" "changed 2"
-sed '/_1clEv/,/^}/d' n1.ll > n3.ll; is "one of two unnamed functions is gone" "$(ir n1.ll n3.ll)" "changed 2"
+sed 's/3\$_0/4$_15/g; s/3\$_1/3$_0/g; s/@\.str/@.str.7/g' n1.ll > n2.ll; is "only the numbers of unnamed types and texts differ" "$(ir n1.ll n2.ll)" "same 3"
+sed 's/_Z5otherv/_Z5thirdv/' n1.ll > n3.ll; is "one of two unnamed functions calls something else" "$(ir n1.ll n3.ll)" "changed 3"
+printf 'define internal void @caller() {\n  call void @"_ZNK1n3$_0clEv"(ptr null)\n}\n' | cat n1.ll - > n4.ll; sed '/^define.*caller/,$s/_0clEv/_1clEv/' n4.ll > n5.ll
+is "a function calls the other one of two unnamed functions" "$(ir n4.ll n5.ll) $(diff n4.ll n5.ll | grep -c '^>')" "changed 4 1"
+sed 's/c"a/c"b/' n1.ll > n3.ll; is "another text" "$(ir n1.ll n3.ll)" "changed 3"
+sed '/_1clEv/,/^}/d' n1.ll > n3.ll; is "one of two unnamed functions is gone" "$(ir n1.ll n3.ll)" "changed 3"
 
 echo "exports"
 lib() { local o=$1; shift; mkdir -p "${o%/*}"; printf '%s\n' "$1" | clang++ -shared -fPIC -x c++ - -x none "${@:2}" -Wl,-soname,"${o##*/}" -o "$o" 2>/dev/null; }

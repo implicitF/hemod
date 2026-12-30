@@ -10,7 +10,7 @@ Many C++ packages re-read the same Qt and standard library headers in every file
 
 - **Done:** Milestone 0, a hand-made test to see whether the idea pays off.
 - **Done:** Milestone 1, the compiler wrapper and the Portage hooks.
-- **In review:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones.
+- **Done:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones. They are off by default, and only packages in an [allowlist](portage/hemod.allow) get them.
 - **Next:** Milestone 3, many more packages, and tests in a virtual machine.
 
 ## Results so far
@@ -22,7 +22,7 @@ The whole compile phase, including everything `hemod` adds, with Clang 23 and 32
 | `kde-frameworks/kwidgetsaddons` 6.32.0 | 11.41 s | 6.88 s | 1.66x |
 | `kde-frameworks/solid` 6.32.0 | 13.25 s | 8.97 s | 1.48x |
 
-Eight packages were built with and without it, and every object and installed file came out byte-identical, apart from a few that contain the build time.
+Eight packages that got precompiled headers were built with and without them. In seven, every object and installed file came out byte-identical. The eighth, `taglib`, shows why each package has to be checked: with the precompiled header, one of its functions calls a different operator.
 
 These two packages suit the idea well. Others gain less or nothing: `exiv2`, `glibmm` and `harfbuzz` got no precompiled header at all. GCC, Gentoo's default compiler, hasn't been measured, and `hemod` only works with Clang.
 
@@ -32,6 +32,14 @@ These two packages suit the idea well. Others gain less or nothing: `exiv2`, `gl
 2. **During it,** the compiler wrapper `hemocc++` looks up each file and adds the matching precompiled header. Anything else goes to the real compiler unchanged. If a compile fails with the header, it is repeated without it.
 3. **Afterwards,** everything is deleted. Nothing runs in the background.
 
+## Which packages use it
+
+None, until you say so. A package only gets precompiled headers if its exact version is in `/etc/portage/hemod.allow`, and `package.env` sets `hemod.conf` for it. [`portage/hemod.allow`](portage/hemod.allow) lists the versions that were checked, and [`verified/`](verified) has the result for each: whether any object or installed file differs, and whether any function calls something else. To check another package:
+
+```sh
+tests/compare-package.sh --record /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
+```
+
 ## Why it needs care
 
 Clang can accept a precompiled header that doesn't quite match and produce a different program without any warning. The [safety rules](docs/PLAN.md#pch-safety-rules) list the cases found so far, and the [`safety` issues](https://github.com/implicitF/hemod/labels/safety) track the open ones.
@@ -40,15 +48,18 @@ Gentoo also turns precompiled headers off on purpose in its build scripts. Pleas
 
 ## Run the tests
 
-They need Gentoo, Clang, Ninja, a C compiler and [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26, run as a normal user, and don't touch `/etc/portage`. The first five take less than a minute each.
+They need Gentoo, Clang, Ninja, a C compiler and [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26, run as a normal user, and don't touch `/etc/portage`. All but the last take less than a minute each.
 
 ```sh
 tests/shim.sh           # the wrapper and the key
 tests/portage.sh        # the hooks, with ebuild
 tests/portage-root.sh   # the hooks, with emerge as root inside a private namespace
 tests/plan.sh           # planner and wrapper together, on small projects
+tests/symbols.sh        # the check for functions that call something else
+tests/compare.sh        # compare-package.sh notices faults
+tests/allowlist.sh      # every package in the allowlist has a record that passed
 make -C planner-blood check   # the planner's own tests
-tests/compare-package.sh FILE.ebuild   # a whole package, with and without the wrapper
+tests/compare-package.sh FILE.ebuild   # a whole package, with and without hemod
 ```
 
 `hemod` hasn't been tried on a real installed system. Please don't enable it on one yet.

@@ -14,6 +14,7 @@ symbols.py exports REFERENCE IMAGE
 
 Prints one line of results, and what differs. Exits with 1 if something does.
 """
+import hashlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 NAME = re.compile(r'@("(?:[^"\\]|\\.)*"|[\w$.-]+)')
+UNNAMED = re.compile(r"\d+\$_\d+")
 DROP = {"-c": 0, "-MD": 0, "-MMD": 0, "-MP": 0, "-o": 1, "-MF": 1, "-MT": 1, "-MQ": 1}
 
 
@@ -30,8 +32,9 @@ def references(ir):
     """What each function and variable in LLVM IR refers to, in order.
 
     Clang numbers unnamed types, such as those of lambdas, in the order it meets
-    them: $_0, $_1. A PCH changes that order, so the numbers are left out. Several
-    functions can then have the same name, so each name has a list of them.
+    them: $_0, $_1. A PCH changes that order, so a checksum of what the
+    function refers to replaces the number. Several functions can still have the
+    same name, so each name has a list of them.
     """
     lines, texts, found = ir.splitlines(), {}, {}
     # Names of private data, such as @.str.3, are only numbers. Use what is in them.
@@ -41,7 +44,7 @@ def references(ir):
             texts[m[1]] = re.sub(r"(, (align|comdat|section).*| #\d+)$", "", m[2])
 
     def names(text):
-        return [re.sub(r"\d+\$_\d+", "$_", texts.get(n, n.strip('"'))) for n in NAME.findall(text)]
+        return [texts.get(n, n.strip('"')) for n in NAME.findall(text)]
 
     current = None
     for line in lines:
@@ -57,7 +60,16 @@ def references(ir):
         elif line.startswith("@") and " = private " not in line:
             head = names(line)
             found.setdefault(head[0], []).append(head[1:])
-    return {name: sorted(refs) for name, refs in found.items()}
+    plain = {n: UNNAMED.sub("$_", n) for name, refs in found.items() for n in [name, *sum(refs, [])]}
+    final = {}
+    for name, new in plain.items():
+        if new != name and name in found:
+            new += "#" + hashlib.sha256(repr(sorted([plain[x] for x in r] for r in found[name])).encode()).hexdigest()[:8]
+        final[name] = new
+    out = {}
+    for name, refs in found.items():
+        out.setdefault(final[name], []).extend([final[x] for x in r] for r in refs)
+    return {name: sorted(refs) for name, refs in out.items()}
 
 
 def calls(plan_dir, build_dirs):

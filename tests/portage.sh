@@ -65,12 +65,15 @@ allowed() { # allowed NAME YES|NO LIST: does this list give the package a direct
 }
 allowed "the exact version" yes '# comment\n\ncat/other-1\n  cat/pkg-1.0-r1\t# compared\n'
 allowed "the last line without a line break" yes 'cat/other-1\ncat/pkg-1.0-r1'
+allowed "Windows line ends" yes 'cat/other-1\r\ncat/pkg-1.0-r1\r\n'
 allowed "an empty list" no ''
 allowed "unreadable list" no 'cat/pkg-1.0-r1\n'
 for l in 'cat/pkg' 'cat/pkg-1.0' 'cat/pkg-1.0-r10' 'cat/pkg-1.0-r1x' 'pkg-1.0-r1' 'cat/*' '*/*' '*' 'cat/pkg-1?0-r1' '>=cat/pkg-1.0-r1' '#cat/pkg-1.0-r1' '# cat/pkg-1.0-r1' 'other/pkg-1.0-r1' 'cat/pkg-1.0-r1:0'; do
 	allowed "only \"$l\"" no "$l\n"
 done
 fresh; is "no list: no precompiled headers, and it says so" "$(ALLOW= unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"')" $'info: hemod: no precompiled headers, because cat/pkg-1.0-r1 isn\'t in an allowlist\ndir=[]'
+fresh; echo cat/pkg-1.0-r1 > "$U/allow"; chmod 000 "$U/allow"; has "a list that can't be read: says so" "$(ALLOW=$U/allow unit hemod_setup)" "warn: hemod: no precompiled headers, because user $(id -un) can't read $U/allow"
+fresh; mkdir "$U/t/hemod-headers"; has "taken off the list after an attempt: warns about its objects" "$(ALLOW= unit hemod_setup)" "warn: hemod: an earlier attempt already compiled files with them."
 fresh; is "a list that is a directory or missing" "$(for a in "$U" "$U/none"; do ALLOW=$a unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"' | tail -1; done)" $'dir=[]\ndir=[]'
 is "hemod.conf names a list that isn't there by default" "$(sed -n 's/^HEMOD_ALLOWLIST=//p' "$ROOT/portage/env/hemod.conf")" '"/etc/portage/hemod.allow"'
 

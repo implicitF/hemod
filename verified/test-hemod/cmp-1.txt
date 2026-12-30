@@ -1,0 +1,13 @@
+package    test-hemod/cmp-1
+result     pass
+date       2026-12-30
+hemod      9fbc7495bd97-dirty
+clang      23.1.6, libstdc++ from GCC 16
+flags      -march=znver5 -mno-rdseed -mshstk -O2 -pipe
+use        
+plan       6 of 6 C++ compiles can use a PCH (PCHs: 1, 4 MB)
+headers    6 compiles, 2 of 2 common headers: cmath vector
+objects    6 compared, 0 differ in the build ID, 0 in anything else
+installed  3 compared, 1 differ in the build ID, 0 in anything else
+calls      6 compiles with a PCH, 12 functions and variables, 0 changed
+exports    1 programs and libraries, 10 dynamic symbols, 0 changed, 0 also in a library they use

@@ -111,6 +111,7 @@ _hemod_allowed() {
 	local name rest
 	[[ -f ${HEMOD_ALLOWLIST} && -r ${HEMOD_ALLOWLIST} && -n ${CATEGORY} && -n ${PF} ]] || return 1
 	while read -r name rest || [[ -n ${name} ]]; do
+		name=${name%$'\r'} # from an editor that uses Windows line ends
 		[[ ${name} == "${CATEGORY}/${PF}" ]] && return 0
 	done < "${HEMOD_ALLOWLIST}"
 	return 1
@@ -121,7 +122,15 @@ hemod_setup() {
 	hemod_cleanup # from an earlier attempt in the same build directory, or an earlier call
 	hemod_sweep
 	# Without HEMOD_DIR, hemocc++ only runs Clang.
-	_hemod_allowed || { einfo "hemod: no precompiled headers, because ${CATEGORY}/${PF} isn't in ${HEMOD_ALLOWLIST:-an allowlist}"; return 0; }
+	if ! _hemod_allowed; then
+		if [[ -e ${HEMOD_ALLOWLIST} && ! -r ${HEMOD_ALLOWLIST} ]]; then
+			ewarn "hemod: no precompiled headers, because user $(id -un) can't read ${HEMOD_ALLOWLIST}"
+		else
+			einfo "hemod: no precompiled headers, because ${CATEGORY}/${PF} isn't in ${HEMOD_ALLOWLIST:-an allowlist}"
+		fi
+		[[ ! -d ${T}/hemod-headers ]] || ewarn "hemod: an earlier attempt already compiled files with them. Clean the package first to build it without."
+		return 0
+	fi
 
 	local dir
 	_hemod_new_dir || { ewarn "hemod: no directory in /dev/shm, building without it"; return 0; }
