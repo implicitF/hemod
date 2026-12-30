@@ -111,7 +111,7 @@ if [[ $record ]]; then
 			echo "hemod      $(git -C "$ROOT" describe --always --dirty --abbrev=12 2>/dev/null)"
 			echo "clang      $(clang++ -dumpversion), libstdc++ from GCC $(clang++ -v 2>&1 | sed -n 's/^Selected GCC.*\///p')"
 			echo "flags      $(info CXXFLAGS)"
-			echo "use        ${use% }"
+			use=${use% }; echo "use        ${use:-none}"
 			echo "plan       $(sed '1!d; s/, [0-9]* ms)/)/' "$W/plan")"
 			sed -n 's/^  [0-9a-f]\{64\}: /headers    /p' "$W/plan"
 			echo "used       by $(wc -l < "$W/used") compiles"
