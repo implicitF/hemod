@@ -52,6 +52,7 @@ test "a record comes back as it was" {
     a.reads = [sum.clone()]
     let b = pch("-cc1 -O2 -m32", ["x"], ["WORK/b.cpp"])
     b.unused = "no good"
+    b.sources.push("WORK/${sum[0..58]} b.cpp") // looks like a checksum and a path
     let l = Lock { compiler: "c", programs: ["$sum /c"], pchs: [a.clone(), b.clone()], read: ["$sum WORK/z.h"], made: ["$sum WORK/b/ui_z.h"] }
     let other = Lock { compiler: "c", programs: ["$sum /c"], pchs: [b, a], read: ["$sum WORK/z.h"], made: ["$sum WORK/b/ui_z.h"] }
     assert l.render() == other.render() // the order of the PCHs doesn't matter

@@ -22,6 +22,8 @@ save_deps() {
 # PCH, there is none. What went wrong is in $W/draft/log.
 write_record() {
 	local args=() d rc
+	# The finished build was moved, so a link to its old place would now lead to the new one.
+	while IFS= read -r d; do ln -sfn "$2${d#*$'\t'}" "${d%%$'\t'*}"; done < <([[ $2 == "$B" ]] || find "$2/work" -type l -lname "$B/*" -printf '%p\t%l\n' | awk -F'\t' -v n=${#B} '{ print $1 "\t" substr($2, n + 1) }')
 	while IFS= read -r d; do args+=(--build-dir "$d"); done < <(find "$B/work" -name build.ninja -type f -printf '%h\n')
 	rm -rf "$W/draft"; mkdir -p "${1%/*}" "$W/draft/pch" "$W/draft/headers"
 	((${#args[@]} == 0)) || "$PLAN" --dir "$W/draft/pch" --headers "$W/draft/headers" --work "$B/work" "${args[@]}" -j "${JOBS:-8}" --deps "$W/deps" --built "$2/work" --write-record "$1" > "$W/draft/log" 2>&1

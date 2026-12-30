@@ -109,11 +109,12 @@ _hemod_what_changed() {
 	awk 'FNR == 1 { file++ }
 		file == 1 { if (/^(file|read|made) /) known[substr($0, 77)] = substr($0, 12, 64); next }
 		FNR == 1 { next }
+		{ lines++ }
 		/^- / { name = substr($0, 3); if (!(name in known)) { print name " wasn\047t read then"; n++ } next }
 		{ name = substr($0, 66) }
 		!(name in known) { print name " wasn\047t read then"; n++; next }
 		known[name] != substr($0, 1, 64) { print name " changed"; n++ }
-		END { if (!n) print "other files of those in the record" }
+		END { if (!n) print lines ? "other files of those in the record" : "a file that hemod can\047t find again, or that is behind a linked directory and \"..\"" }
 	' "${HEMOD_VERIFIED}/${CATEGORY}/${PF}.txt" "${T}/hemod-changed.log" 2>/dev/null
 }
 
@@ -163,10 +164,14 @@ _hemod_allowed() {
 
 # Does another computer compile parts of this package? Say with which program. Portage
 # turns them on in FEATURES, but they can also be in front of the compiler in PATH.
+# ccache runs the next one there, so look behind it.
 _hemod_distributed() {
-	local word real
-	real=$(readlink -f -- "$(type -P "${HEMOD_REAL_CXX:-clang++}")")
-	for word in ${FEATURES} "${real##*/}"; do
+	local word names=() cxx=${HEMOD_REAL_CXX:-clang++}
+	while IFS= read -r word; do
+		word=$(readlink -f -- "${word}"); names+=("${word##*/}")
+		[[ ${word##*/} == ccache ]] || break
+	done < <(type -aP -- "${cxx}"; type -aP -- "${cxx##*/}")
+	for word in ${FEATURES} "${names[@]}"; do
 		case ${word} in distcc*|icecream|icecc*) echo "${word}"; return 0 ;; esac
 	done
 	return 1

@@ -14,7 +14,7 @@
 
 ### Core Principles
 * **Plan once, up front:** CMake and Meson packages have a complete list of their compiles when `src_configure` ends. `hemod-plan` reads it once, as the compile phase starts.
-* **No daemon or sockets:** the planner runs once, for a few seconds, next to the first build steps, and then exits. Compiles wait for it, and after that the wrapper only reads files that no longer change.
+* **No daemon or sockets:** the planner runs once, for a few seconds, next to the first build steps, and then exits. Compiles wait for it, and after that the index doesn't change any more. It is only removed if a compile reads something that wasn't compared (see step 2).
 * **Per-ebuild isolation:** every build has its own directory in `/dev/shm`, deleted when the compile phase ends. PCHs are never shared between ebuilds.
 * **Same output:** Clang still does all parsing and code generation. The output matches a normal build only if the safety rules in section 5 are followed, so precompiled headers are off by default, and each package is compared before it gets any.
 * **Fall back when unsure:** anything not in the index goes to the real compiler unchanged.
@@ -106,7 +106,7 @@ The hook in `/etc/portage/bashrc` does the following:
 * It checks that the package's exact version is in the allowlist (see "Which Packages"). If not, it stops after the next step, and `hemocc++` only runs Clang. Without a record of the package, it does the same and warns.
 * It removes directories left by builds that are gone. This also happens before `pkg_setup`, which always runs as root and so can remove what a build of either user left. Every build holds a shared `flock` on its directory for the whole phase, and a directory is deleted only if that lock is free. The directory itself is locked, not a file in it: root does this check too, and opening something the build user put there could hang it. A directory can be deleted in the moment before its build locks it, so the build then makes a new one. Process IDs can't be used, because Portage gives each phase its own numbering.
 * It creates `/dev/shm/<ebuild-id>/`, takes the lock, makes the `${T}/hemod` link, and exports the link's path as `HEMOD_DIR`.
-* It starts `hemod-plan` for every directory with a `build.ninja`, and lets the build go on. The planner holds a lock on `/dev/shm/<ebuild-id>/planning` while it works, and `hemocc++` waits for that lock before it looks at the index. The kernel frees the lock however the planner ends, and `hemocc++` gives up after two minutes. So which compiles use a PCH never depends on timing.
+* It starts `hemod-plan` for every directory with a `build.ninja`, and lets the build go on. The planner holds a lock on `/dev/shm/<ebuild-id>/planning` while it works, and `hemocc++` waits for that lock before it looks at the index. The kernel frees the lock however the planner ends, and `hemocc++` gives up after two minutes. So which compiles use a PCH doesn't depend on how fast the planner is. Timing only matters once a compile has read something that wasn't compared: those that had already started keep their PCH, if they pass the same check.
 
 `hemod-plan` does this:
 
@@ -128,7 +128,9 @@ If any of this fails, there is no index and the package builds normally. If the 
 `hemocc++` works out the key for its own command (safety rule 1) and looks up that key and its source file in the index:
 * **Miss, or no index:** `execve` the real compiler with its arguments unchanged.
 * **Hit:** run the real compiler with `-include-pch <path>` added. If that fails, run it once more without the PCH, because a problem with a PCH is a hard error in Clang ([#4](https://github.com/implicitF/hemod/issues/4)). The first run's errors aren't shown, because the second run prints them too if they have another cause. It isn't repeated if Clang was killed by a signal. Failed hits are noted with their first error, and the build ends with a warning that points to `${T}/hemod-failed.log`.
+* **Only with a normal list:** if `-MF` names a pipe, `-` or `/dev/null`, the compile gets no PCH, because `hemocc++` couldn't read the list again.
 * **After a hit,** it checks that the compile read the same files as when the package was compared. It takes the list that Clang wrote for Ninja (`-MF`), leaves out the files in the PCH, and compares one checksum with the index. That checksum covers the path of every file, and the contents of those in the work directory. The planner has already checked the contents of the others. If it differs, `hemocc++` compiles again without the PCH and removes the index, so that no later compile starts with one: the rest of the package probably has the same difference, and would only be compiled twice. Compiles that had already finished with a PCH were checked themselves, so they can stay. The build log says which file was new or different.
+* **If a file in the work directory changed while the compile ran,** nobody can say which version it read. So that one is compiled again without the PCH too, but the index stays. A file's change time tells. The kernel's clock for that only moves on every few milliseconds, so `hemocc++` waits for its next step before it starts Clang.
 
 `hemocc` always passes C compiles through. It exists so that C and C++ use the same compiler family (see "Which Packages").
 
@@ -192,11 +194,16 @@ A comparison only says something about the exact input it was made with. In test
 * **Headers that a build step makes without telling Ninja** ([#38](https://github.com/implicitF/hemod/issues/38)).
 * **`-MMD`** ([#37](https://github.com/implicitF/hemod/issues/37)) leaves system headers out of the list of what a compile read. CMake and Meson use `-MD`. Compiles with `-MMD`, or without a list, get no PCH.
 
-The check needs no more runs of Clang and takes well under a millisecond per compile, because Clang writes that list for Ninja anyway. In seven KDE packages, all 326 compiles with a PCH read the same files as without one, apart from those in the PCH.
+The check needs no more runs of Clang, because Clang writes that list for Ninja anyway. It took 0.1 to 1.3 ms per compile on the 9950X3D, depending on how many files the compile reads and how large the project's own are. Waiting for the clock adds up to one of its steps, which is 3.3 ms on a kernel with 300 Hz. In seven KDE packages, all 326 compiles with a PCH read the same files as without one, apart from those in the PCH.
 
 **`distcc` and `icecream`** could run a compile with a PCH on another computer, which doesn't have it ([#39](https://github.com/implicitF/hemod/issues/39)). So a package gets no PCH if one of them is in `FEATURES` or in front of the compiler in `PATH`, and the build log says so. That was only tested with programs of the same names, because neither is installed here. `CCACHE_PREFIX` is empty for compiles with a PCH, because ccache runs that program even when it is disabled.
 
 **What a record still doesn't cover:** a system header that changes between the planner's check and the compile, because another package is installed in that moment. Within one `emerge`, Portage waits with that by default (`merge-wait` in `FEATURES`), and `hemod` relies on it. Two `emerge` commands at the same time aren't covered.
+
+**Rare cases that remain:**
+* **A linked directory and `..`:** if `compat` is a link to a directory, `compat/../x.h` isn't the `x.h` next to `compat`. Ninja shortens the name as if it were, so the record names the wrong file. `hemocc++` sees Clang's full name, and never keeps a PCH's object for such a compile. A package that has one can't get a record.
+* **A header that is deleted while a compile reads it:** `hemocc++` can't check it any more, and compiling again fails because it is gone. Clang alone may have got through. That takes a package whose build steps are in the wrong order.
+* **A whole directory, or a link, that is swapped while a compile reads from it** isn't noticed, because the files in it keep their change times.
 
 ### Records from Another Computer
 A comparison builds the package at least twice, which is slow on the computers that `hemod` is for. **Decision (2026-12-30): a slow computer never makes its own records.** They come from a fast computer that compares the package in an exact copy of the slow one's system, or ready-made with a fixed set of packages. The first way is described here. The second doesn't exist yet.

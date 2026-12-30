@@ -86,7 +86,7 @@ static int reads(const struct hemod_work *w)
 		char *dir = p, *list = dir + strlen(dir) + 1, *count = list < end ? list + strlen(list) + 1 : end, *rest = NULL, sum[65];
 		long n = count < end ? strtol(count, &rest, 10) : -1;
 		const char *failed = NULL;
-		bool ok = n >= 0 && rest != count && !*rest;
+		bool ok = n >= 0 && rest != count && !*rest && *dir == '/';
 
 		if (ok)
 			p = count + strlen(count) + 1;
@@ -154,7 +154,7 @@ int main(int argc, char **argv)
 	if (argc == 2 && strcmp(argv[1], "--batch") == 0) {
 		result = batch();
 	} else if (argc == 5 && strcmp(argv[1], "--reads") == 0) {
-		result = reads(&(struct hemod_work){ argv[2], argv[3], argv[4] });
+		result = reads(&(struct hemod_work){ argv[2], argv[3], argv[4], NULL });
 	} else {
 		bool want_flags = i < argc && strcmp(argv[i], "--flags") == 0;
 		i += want_flags;

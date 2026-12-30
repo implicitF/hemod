@@ -269,11 +269,12 @@ late hides -MD; cp rare.h hides/sys/; printf "$inc#include <rare.h>\n$use" > hid
 late found -MD; printf "$inc#if __has_include(<rare.h>)\n#include <rare.h>\n#else\ninline int rare() { return 1; }\n#endif\n$use" > found/r.cpp
 late moc -MD ' | r.moc'; printf "$inc#include \"r.moc\"\n$use" > moc/r.cpp; printf 'rule moc\n  command = sh ../moc.sh > $out\nbuild r.moc: moc ../r.cpp\n' >> moc/b/build.ninja; echo 'cat ../../rare.h' > moc/moc.sh
 late untold -MD ' | stamp'; printf "$inc#if 1\n#include \"untold.h\"\n#endif\n$use" > untold/r.cpp; printf 'rule gen\n  command = sh ../gen.sh; touch $out\nbuild stamp: gen\n' >> untold/b/build.ninja; echo 'cat ../../rare.h > ../untold.h' > untold/gen.sh
+late linked -MD; mkdir -p linked/common/compat; ln -s common/compat linked/compat; echo '#include "../settings.h"' > linked/compat/rare.h; cp rare.h linked/settings.h; cp rare.h linked/common/; mv linked/common/{rare,settings}.h; printf "$inc#include \"compat/rare.h\"\n$use" > linked/r.cpp
 late mmd -MMD; cp rare.h mmd/sys/; cp hides/r.cpp mmd/
 wash() { rm -rf "$1"/b/{*.o,.ninja*,*.moc,stamp} "$1/untold.h"; }
 change_hides() { printf "$ask" > hides/local/rare.h; }; change_found() { printf "$ask" > found/sys/rare.h; }
-change_moc() { printf "$ask" > moc/next; echo 'cat ../next' > moc/moc.sh; }; change_untold() { printf "$ask" > untold/next; echo 'cat ../next > ../untold.h' > untold/gen.sh; }
-for n in hides found moc untold mmd; do (
+change_linked() { printf "$ask" > linked/common/settings.h; }; change_moc() { printf "$ask" > moc/next; echo 'cat ../next' > moc/moc.sh; }; change_untold() { printf "$ask" > untold/next; echo 'cat ../next > ../untold.h' > untold/gen.sh; }
+for n in hides found moc untold linked mmd; do (
 	wash $n; built $n; wash $n; plan $n --deps "$W/$n.deps" --built "$W/$n.built" --write-record "$W/$n.rec"; planned $n > $n/first; [[ $n != mmd ]] || exit
 	rm -rf "$SHM/$n"; plan $n --record "$W/$n.rec"; HEMOD_DIR=$SHM/$n build $n; ls "$SHM/$n" | grep -c changed > $n/same
 	rm -rf "$SHM/$n"; change_$n; wash $n; build $n; sums $n > $n/right; wash $n; plan $n --record "$W/$n.rec"; grep -c '^  stale' $n/plan.log > $n/stale; planned $n > $n/again; cp "$SHM/$n/index" $n/index
@@ -286,6 +287,8 @@ for n in hides found moc untold; do
 	is "$(says $n): the planner can't know yet" "$(cat $n/first $n/same $n/stale $n/again)" "$all"$'0\n0\n'"$all"
 	is "... but the compile notices. All objects are as without hemod, and no later one uses the PCH" "$(cat $n/differs $n/used $n/left)" $'0\n'"r.cpp KEY.pch KEY.pch.d changed "
 done
+is "a header behind a linked directory and ..: Ninja names another one" "$(cat linked/first linked/stale linked/again) $(grep -c '^read .* WORK/settings.h$' linked.rec) $(grep -c 'common/settings.h' linked.rec)" "$all"$'0\n'"$all 1 0"
+is "... so this compile never keeps its PCH, changed or not" "$(cat linked/same linked/differs linked/used linked/left)" $'1\n0\n'"r.cpp KEY.pch KEY.pch.d changed "
 is "the record has what the build makes" "$(sed -n 's/^made       [0-9a-f]\{64\} //p' moc.rec untold.rec | tr '\n' ' ')$(grep -c '^made' hides.rec)" "WORK/b/r.moc WORK/untold.h 0"
 is "with -MMD, which leaves out system headers: no PCH at all" "$(cat mmd/first)$(grep -c "6, has an option hemod doesn't know to be safe: -MMD" mmd/plan.log)" 1
 finish

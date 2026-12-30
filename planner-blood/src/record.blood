@@ -261,7 +261,7 @@ pub fn Lock.parse(text: str) -> Lock fails { RecordError } {
                 match name {
                     "args" => { l.pchs[p].args = value.clone(); true },
                     "header" => { l.pchs[p].headers.push(value.clone()); true },
-                    "source" => if is_sum {
+                    "source" => if is_sum && !value.starts_with("- ") {
                         l.pchs[p].sources.push(path_of(value))
                         l.pchs[p].reads.push(value[0..SUM].clone())
                         l.pchs[p].unused.is_empty()

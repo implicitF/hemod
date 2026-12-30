@@ -97,11 +97,15 @@ s=$(printf '%064d' 1) t=$(printf '%064d' 2)
 changed() { planner; printf '#!/bin/bash\nprintf "../a.cpp\\n%s" > "$2/changed"; echo "6 of 6"\n' "$1" > "$U/plan"; mkdir -p "$U/v/cat"; printf "x\nlock       2\nfile       $s /usr/in.h\nread       $s /usr/a b.h\nread       $s WORK/a.cpp\nmade       $s WORK/b/x.moc\nend        4\n" > "$U/v/cat/pkg-1.0-r1.txt"; VERIFIED=$U/v p | sed -n 's/^warn: hemod:   //p'; }
 is "a compile that read something else: says what" "$(changed "$s WORK/a.cpp\\n$t WORK/b/x.moc\\n- /usr/a b.h\\n- /usr/new.h\\n$t WORK/new.h\\n")" $'WORK/b/x.moc changed\n/usr/new.h wasn\'t read then\nWORK/new.h wasn\'t read then'
 is "... also if it only read fewer files" "$(changed "$s WORK/a.cpp\\n")" "other files of those in the record"
-changed "" > "$W/none.out"; is "... and which compile, and that the package has to be compared again" "$(VERIFIED=$U/v p | grep -c "^warn: hemod: \.\./a.cpp read something else than when cat/pkg-1.0-r1 was compared\|^warn: hemod: compare the package with") $(head -1 "$U/t/hemod-changed.log")" "2 ../a.cpp"
+changed "" > "$W/none.out"; is "... or if hemod couldn't tell what it read" "$(changed "")" "a file that hemod can't find again, or that is behind a linked directory and \"..\""
+is "... and which compile, and that the package has to be compared again" "$(VERIFIED=$U/v p | grep -c "^warn: hemod: \.\./a.cpp read something else than when cat/pkg-1.0-r1 was compared\|^warn: hemod: compare the package with") $(head -1 "$U/t/hemod-changed.log")" "2 ../a.cpp"
 
 echo "other computers"
 for f in distcc distcc-pump icecream; do planner; is "FEATURES has $f: no PCH, and it says so" "$(FEATURES="ccache $f sandbox" p) $(find "$U/shm" "$U/t" -name "hemod*" | wc -l)" "warn: hemod: no precompiled headers, because $f can compile on other computers, and those don't have them 0"; done
 for f in distcc icecc; do planner; mkdir "$U/bin"; printf '#!/bin/bash\n' > "$U/bin/$f"; chmod +x "$U/bin/$f"; ln -s $f "$U/bin/clang++"; has "$f in front of the compiler in PATH: the same" "$(PATH=$U/bin:$PATH p)" "because $f can compile on other computers"; done
+planner; mkdir "$U"/{bin,bin2}; for f in ccache distcc; do printf '#!/bin/bash\n' > "$U/bin/$f"; done; chmod +x "$U"/bin/*; ln -s ../bin/distcc "$U/bin2/clang++"; ln -s ccache "$U/bin/clang++"
+has "distcc behind ccache: the same" "$(PATH=$U/bin:$U/bin2:$PATH p)" "because distcc can compile on other computers"
+rm "$U/bin/clang++"; mkdir "$U/bin3"; printf '#!/bin/bash\n' > "$U/bin3/clang++"; chmod +x "$U/bin3/clang++"; planner; no "distcc behind the compiler that is used: no such message" grep -q "other computers" <<<"$(PATH=$U/bin3:$U/bin2:$PATH p)"
 planner; no "neither of them: no such message" grep -q "other computers" <<<"$(FEATURES="ccache nodistcc" p)"
 
 echo "ebuild runs"

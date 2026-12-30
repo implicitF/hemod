@@ -25,6 +25,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static bool is_program(const char *path)
@@ -138,6 +139,13 @@ static void wait_for_plan(const char *dir)
 	close(fd);
 }
 
+/* Can the list of what this compile reads be read again afterwards? */
+static bool keeps_list(const char *path)
+{
+	struct stat st;
+	return strcmp(path, "-") != 0 && (stat(path, &st) != 0 || S_ISREG(st.st_mode));
+}
+
 /* Finds the PCH for this compile, if there is one. */
 static bool find_pch(int argc, char **argv, const char *dir, const char *cwd, struct hemod_key *k, struct entry *e)
 {
@@ -146,7 +154,7 @@ static bool find_pch(int argc, char **argv, const char *dir, const char *cwd, st
 	if (snprintf(index, sizeof index, "%s/index", dir) >= (int)sizeof index)
 		return false;
 	hemod_key(argc, argv, cwd, k, NULL);
-	if (k->reason)
+	if (k->reason || !keeps_list(k->deps))
 		return false;
 	wait_for_plan(dir);
 	return in_index(index, k, e) && snprintf(e->pch, sizeof e->pch, "%s/%s.pch", dir, k->key) < (int)sizeof e->pch;
@@ -191,20 +199,23 @@ static void note_change(const char *dir, const char *source, const char *lines)
 /* Did this compile read the same files, with the same contents, as the one that was
  * compared? Clang's own list has every file, also one that only __has_include found,
  * or that a build step made without telling Ninja. Another file in the PCH is the
- * planner's business: it has compared Clang's list for that before. */
-static bool read_the_same(const struct entry *e, const struct hemod_key *k, const char *cwd, const char *dir)
+ * planner's business: it has compared Clang's list for that before.
+ * If a file changed during the compile, nobody can say what the compile read. That has
+ * nothing to do with the record, so other compiles can still use their PCH. */
+static bool read_the_same(const struct entry *e, const struct hemod_key *k, const char *cwd, const char *dir, const struct timespec *start)
 {
-	const struct hemod_work work = { e->given, e->real, NULL };
+	const struct hemod_work work = { e->given, e->real, NULL, start };
 	struct hemod_files read = { 0 }, in_pch = { 0 };
 	char list[PATH_MAX], sum[65] = "", *lines = NULL;
+	const char *failed = "";
 	bool same;
 
 	if (strcmp(e->reads, "-") == 0)
 		return true; /* hemod's own tests can plan without a record */
 	if (snprintf(list, sizeof list, "%s.d", e->pch) < (int)sizeof list && hemod_add_list(&in_pch, cwd, list) && hemod_add_list(&read, cwd, k->deps))
-		lines = hemod_reads(&read, &in_pch, &work, sum, NULL);
+		lines = hemod_reads(&read, &in_pch, &work, sum, &failed);
 	same = lines && strcmp(sum, e->reads) == 0;
-	if (!same)
+	if (!same && (lines || failed))
 		note_change(dir, k->source, lines);
 	free(lines);
 	hemod_free(&read);
@@ -212,11 +223,27 @@ static bool read_the_same(const struct entry *e, const struct hemod_key *k, cons
 	return same;
 }
 
+/* The time that the kernel gives to a file that changes now. It only moves on every few
+ * milliseconds, so this waits until it is later than for any file that was finished
+ * before. Otherwise a header made just before the compile would look as if it had
+ * changed during it. */
+static struct timespec next_tick(void)
+{
+	struct timespec first, now;
+	clock_gettime(CLOCK_REALTIME_COARSE, &first);
+	do {
+		nanosleep(&(struct timespec){ .tv_nsec = 100000 }, NULL);
+		clock_gettime(CLOCK_REALTIME_COARSE, &now);
+	} while (now.tv_sec == first.tv_sec && now.tv_nsec == first.tv_nsec);
+	return now;
+}
+
 /* Runs the compile with the PCH. Returns only if it has to be done again without it. */
 static void compile_with_pch(const char *real, int argc, char **argv, const char *dir, const char *cwd, const struct hemod_key *k, struct entry *e)
 {
 	char **with = calloc((size_t)argc + 3, sizeof *with), buf[65536];
 	int errors = memfd_create("hemocc-errors", MFD_CLOEXEC), status;
+	struct timespec start;
 	pid_t pid;
 
 	if (!with || errors < 0)
@@ -224,6 +251,7 @@ static void compile_with_pch(const char *real, int argc, char **argv, const char
 	memcpy(with, argv, (size_t)argc * sizeof *with);
 	with[argc] = (char *)"-include-pch";
 	with[argc + 1] = e->pch;
+	start = next_tick();
 	if ((pid = fork()) < 0)
 		return;
 	if (pid == 0) {
@@ -245,7 +273,7 @@ static void compile_with_pch(const char *real, int argc, char **argv, const char
 		note_failure(dir, k->source, errors);
 		return;
 	}
-	if (WIFEXITED(status) && !read_the_same(e, k, cwd, dir))
+	if (WIFEXITED(status) && !read_the_same(e, k, cwd, dir, &start))
 		return;
 	lseek(errors, 0, SEEK_SET);
 	for (ssize_t n; (n = read(errors, buf, sizeof buf)) > 0;)

@@ -24,7 +24,11 @@ src_configure() {
 		printf '#include <vector>\n#include <cmath>\nint %s(std::vector<int> &v) { return v[2]; }\n' ${f} > ${f}.cpp || die
 	done
 	[[ ${HEMODTEST} != calls ]] || printf '#include <vector>\nstatic float fabs(float x) { return __builtin_fabsf(x); }\nbool f(short v) { return fabs((double)v) != 0; }\n' > f.cpp || die
-	for f in a b c d e f; do echo "build ${f}.o: cxx ../${f}.cpp" >> b/build.ninja || die; done
+	for f in a b c d e f; do echo "build ${f}.o: cxx ../${f}.cpp || stamp" >> b/build.ninja || die; done
+	# a header that Ninja doesn't know about, behind a link that isn't relative
+	mkdir real && ln -s "${WORKDIR}/real" gen && echo 'echo "// $1" > ../real/late.h; touch stamp' > gen.sh || die
+	printf 'rule gen\n  command = sh ../gen.sh %s\nbuild stamp: gen\n' "$(bad reads && echo other || echo same)" >> b/build.ninja || die
+	[[ ${HEMODTEST} != reads && ${HEMODTEST} != late ]] || sed -i '2a #if 1\n#include "gen/late.h"\n#endif' f.cpp || die
 }
 src_compile() {
 	echo "variant: [${HEMOD_ENABLE}] [${CC}]"; ! bad key || local -x HOME=${T}/other
@@ -47,7 +51,7 @@ B
 run() { mkdir -p "$W/$1"; HEMODTEST=$1 VERIFIED=$W/${2:-$1}/v JOBS=4 "$ROOT/tests/compare-package.sh" --record "$O/test-hemod/cmp/cmp-1.ebuild" > "$W/$1/log" 2>&1; echo $? > "$W/$1/rc"; }
 run none # also fills Portage's metadata cache, so that the others don't race for it
 cp -r "$W/none/v" "$W/old"; mkdir "$W/file"; cp -r "$W/old" "$W/file/v"
-for n in key object id file backslash link mode missing random calls again both; do run $n & done; wait
+for n in key object id file backslash link mode missing random calls again both reads late; do run $n & done; wait
 result() { echo "$(cat "$W/$1/rc") $(ls "$W/$1/v/test-hemod" 2>/dev/null | wc -l)"; }
 noticed() { is "$1: fails, without a record" "$(result "$1")" "1 0"; has "... because of $1" "$(grep -A3 FAIL "$W/$1/log")" "$2"; }
 
@@ -67,6 +71,8 @@ no "the record has no paths" grep -qE '/home|/tmp|/dev/shm' <<<"$r"
 is "only a build ID: passes, with a record" "$(result id)" "0 1"; has "... that says so" "$(cat "$W/id/v/test-hemod/cmp-1.txt")" "installed  3 compared, 1 differ in the build ID, 0 in anything else"
 is "compiled again while installing, but with Clang alone too: passes" "$(result both)" "0 1"
 noticed again "installing compiles nothing that it doesn't compile with Clang alone"
+is "a header that the build makes behind a link: passes" "$(result late)" "0 1"; has "... with its checksum" "$(grep ^made "$W/late/v/test-hemod/cmp-1.txt" | cut -d' ' -f8-)" "WORK/gen/late.h"
+noticed reads "every compile with a PCH read the same files as without"
 noticed key "every compile in the plan really used its PCH"
 noticed object "work/b/a.o"
 noticed file "image/usr/share/cmp/one"; no "... and the older record is gone" test -e "$W/file/v/test-hemod/cmp-1.txt"

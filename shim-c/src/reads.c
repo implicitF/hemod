@@ -14,10 +14,10 @@
 static const char MARK[] = "\0WORK";
 
 /* The whole file with a NUL after it, or NULL. */
-static char *load(const char *path, size_t *size)
+static char *load(const char *path, size_t *size, struct timespec *changed)
 {
 	struct stat st;
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK); /* a pipe must not stop it */
 	char *data = NULL;
 	size_t have = 0;
 
@@ -30,6 +30,8 @@ static char *load(const char *path, size_t *size)
 		} else {
 			data[have] = 0;
 			*size = have;
+			if (changed)
+				*changed = st.st_ctim;
 		}
 	}
 	if (fd >= 0)
@@ -60,6 +62,30 @@ static void normalize(char *path)
 	*to = 0;
 }
 
+/* If LINK is a link to a directory, LINK/../FILE isn't the FILE next to LINK, which
+ * normalize() makes of it. Ninja shortens names in the same way, so the record has the
+ * wrong file too, and nobody has compared the right one. ".." at the start is fine,
+ * because cwd has no links in it. */
+static bool same_file(const char *cwd, const char *word, const char *normal)
+{
+	const char *rest = word;
+	struct stat a, b;
+	char *full;
+	bool same;
+
+	if (*word != '/')
+		while (rest[0] == '.' && (rest[1] == '/' || (rest[1] == '.' && rest[2] == '/')))
+			for (rest = strchr(rest, '/'); *rest == '/';)
+				rest++;
+	if (!strstr(rest, "/../"))
+		return true;
+	if (asprintf(&full, "%s%s%s", *word == '/' ? "" : cwd, *word == '/' ? "" : "/", word) < 0)
+		return false;
+	same = stat(full, &a) == 0 && stat(normal, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+	free(full);
+	return same;
+}
+
 bool hemod_add(struct hemod_files *f, const char *cwd, const char *path)
 {
 	char *full;
@@ -81,7 +107,7 @@ bool hemod_add(struct hemod_files *f, const char *cwd, const char *path)
 bool hemod_add_list(struct hemod_files *f, const char *cwd, const char *list)
 {
 	size_t size;
-	char *text = load(list, &size), *p = text, *to, *word;
+	char *text = load(list, &size, NULL), *p = text, *to, *word;
 	bool files = false, ok = text != NULL && strlen(text) == size, end = false;
 
 	while (ok && !end) {
@@ -98,7 +124,7 @@ bool hemod_add_list(struct hemod_files *f, const char *cwd, const char *list)
 		if (to == word)
 			continue;
 		if (files)
-			ok = hemod_add(f, cwd, word);
+			ok = hemod_add(f, cwd, word) && same_file(cwd, word, f->path[f->n - 1]);
 		else
 			files = to[-1] == ':';
 	}
@@ -125,10 +151,10 @@ static const char *inside(const char *path, const char *dir)
 
 /* A file's checksum, with the work directory in it replaced. One name of that can be
  * the end of the other, so the longer one is tried first. */
-static bool sum_file(const char *path, const struct hemod_work *w, char sum[65])
+static bool sum_file(const char *path, const struct hemod_work *w, char sum[65], struct timespec *changed)
 {
 	size_t size, given = strlen(w->given), real = strlen(w->real);
-	char *data = load(path, &size), *from = data, *at = data;
+	char *data = load(path, &size, changed), *from = data, *at = data;
 	const char *name[2] = { given > real ? w->given : w->real, given > real ? w->real : w->given };
 	const size_t len[2] = { given > real ? given : real, given > real ? real : given };
 	struct sha256 s;
@@ -159,7 +185,10 @@ char *hemod_reads(const struct hemod_files *read, struct hemod_files *pch, const
 	size_t n = 0, size = 0;
 	bool ok = line != NULL;
 	struct sha256 s;
+	struct timespec changed;
 
+	if (failed)
+		*failed = NULL;
 	if (pch->n)
 		qsort(pch->path, pch->n, sizeof *pch->path, by_text);
 	for (size_t i = 0; ok && i < read->n; i++) {
@@ -171,9 +200,11 @@ char *hemod_reads(const struct hemod_files *read, struct hemod_files *pch, const
 		if (!rest) {
 			ok = asprintf(&line[n], "- %s\n", path) >= 0;
 		} else {
-			ok = snprintf(now, sizeof now, "%s%s", w->now ? w->now : path, w->now ? rest : "") < (int)sizeof now && sum_file(now, w, file);
+			ok = snprintf(now, sizeof now, "%s%s", w->now ? w->now : path, w->now ? rest : "") < (int)sizeof now && sum_file(now, w, file, &changed);
 			if (!ok && failed)
 				*failed = path;
+			if (ok && w->start)
+				ok = changed.tv_sec < w->start->tv_sec || (changed.tv_sec == w->start->tv_sec && changed.tv_nsec < w->start->tv_nsec);
 			ok = ok && asprintf(&line[n], "%s WORK%s\n", file, rest) >= 0;
 		}
 		if (ok)

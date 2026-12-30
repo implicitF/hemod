@@ -146,6 +146,8 @@ no "--batch refuses half a record" bash -c 'printf "/tmp\0003\0hemocc++\0" | "$1
 echo "using a PCH"
 cat > logs <<'C'
 #!/bin/bash
+echo compile >> "$LOG.all"
+[[ $* != *-include-pch* || -z $DURING ]] || { echo pch >> "$LOG"; clang++ "$@" && eval "$DURING"; exit; }
 [[ $* != *-include-pch* ]] || { echo pch >> "$LOG"; echo "[$CCACHE_DISABLE] [${CCACHE_NODISABLE-none}] [$CCACHE_SLOPPINESS] [${CCACHE_PREFIX-none}]" >> "$LOG.ccache"; [[ -z $KILLME ]] || kill -$KILLME $$; [[ -z $FAILPCH ]] || { echo "x.cpp:1:1: error: only with the PCH" >&2; exit 1; }; }
 exec clang++ "$@"
 C
@@ -184,7 +186,7 @@ is "is every file outside the PCH, without the work directory" "$(sed 's/^[0-9a-
 is "... and is the checksum of these lines" "$sum" "$(tail -n +2 lines | sha256sum | cut -d' ' -f1)"
 is "... in which the work directory has a fixed name" "$(sed -n 's/ .*own.h//p' lines)" "$(printf 'const char dir[] = "\0WORK\0/x";\n' | sha256sum | cut -d' ' -f1)"
 is "... and a file outside it has no checksum" "$(printf '%s\0' "$W" "$W/d/$k.pch.d" 2 sys/rare.h own.h | "$BIN/hemod-key" --reads "$W/inc" "$W/inc" "$W/inc" | tail -n +2)" $'- '"$W/own.h"$'\n- '"$W/sys/rare.h"
-h() { rm -f r.o; HEMOD_DIR=d $H $I -c r.cpp -o r.o 2> err; echo "$? $(uses) $(cmp -s right.o r.o && echo same) $(test -e d/index && echo index)$(test -e d/changed && echo " changed")"; }
+h() { rm -f r.o; HEMOD_DIR=d $H $I $more -c r.cpp -o r.o 2> err; echo "$? $(uses) $(cmp -s right.o r.o && echo same) $(test -e d/index && echo index)$(test -e d/changed && echo " changed")"; }
 index r.cpp; is "the same files: the PCH is used" "$(h)" "0 1 same index"
 # another WHAT CHANGE: after this change, the compile has to be done again without the PCH, and no other one starts with it.
 another() { cp -r inc sys r.cpp keep/; eval "$2"; clang++ -O2 $I -c r.cpp -o right.o 2>/dev/null; index r.cpp; is "$1: compiled again without the PCH, and the index is gone" "$(h)" "0 1 same  changed"; rm -rf inc sys first; cp -r keep/* .; rm -rf keep/*; }
@@ -197,9 +199,20 @@ another "the source changed" 'echo "int more;" >> r.cpp'
 another "warnings come once, from the second compile" 'echo "#warning look" >> r.cpp'; is "... once" "$(grep -c 'warning: look' err)" 1
 clang++ -O2 $I -c r.cpp -o right.o; index r.cpp; mv d/$k.pch.d x; is "no list for the PCH: the same" "$(h)" "0 1 same  changed"; mv x d/$k.pch.d
 index r.cpp; is "a second work directory name: the same files" "$(sed -i "2s#.*#work\t/none\t$W#" d/index; h)" "0 1 same index"
+index r.cpp; more=-MP; is "with rules for each header, from -MP: the same" "$(h) $(grep -c '^inc/own.h:' a.d)" "0 1 same index 1"; more=
+# Without a check of the time, this keeps an object with rare() == 2, which nobody would get now.
+cp sys/rare.h x; echo 'inline int rare() { return 2; }' > sys/rare.h; index r.cpp
+is "a header that changes during the compile: again without the PCH, but others can use theirs" "$(DURING='cat x > sys/rare.h' h) $(wc -l < "$LOG.all")" "0 1 same index 2"
+echo 'inline int rare() { return 2; }' > sys/rare.h; index r.cpp; is "... also if another file takes its place" "$(DURING='mv x sys/rare.h' h) $(wc -l < "$LOG.all")" "0 1 same index 2"
+is "a header made right before the compile is no such case" "$(for _ in {1..20}; do cp inc/own.h x; cp x inc/own.h; index r.cpp; echo "$(h) $(wc -l < "$LOG.all")"; done | sort | uniq -c | xargs)" "20 0 1 same index 1"
+index r.cpp; mkfifo pipe; cat pipe > got & more="-MF pipe" out=$(more="-MF pipe"; timeout 10 bash -c "HEMOD_DIR=d $H $I $more -c r.cpp -o r.o"; echo "$? $(uses)"); wait $!; is "a list that goes to a pipe: no PCH, and it doesn't hang" "$out $(grep -c 'r.cpp' got) $(ls d | grep -c 'index\|changed')" "0 0 1 1"
+for f in - /dev/null; do index r.cpp; more="-MF $f"; is "... to $f: no PCH" "$(h > out; tail -1 out) $(grep -c '^r.o:' out)" "0 0 same index $([[ $f == - ]] && echo 1 || echo 0)"; done; more=
 sum=; k=$K0
-printf 'a\\ b.o c.o: x\\ y.h ../z.h \\\n  /q/./r/../s\\#t$$.h\n\nx\\ y.h:\n' > odd.d; echo 'x' > 'x y.h'
-is "odd names in a list, and phony rules after it" "$({ printf '%s\0' "$W/sub" "$W/none.d" 0; } | "$BIN/hemod-key" --reads "$W" "$W" "$W" 2>&1; printf '%s\0' "$W/sub" "$W/odd.d" 4 'x y.h' ../z.h '/q/s#t$.h' /q/other.h | "$BIN/hemod-key" --reads "$W" "$W" "$W" | tail -n +2)" "hemod-key: can't read $W/none.d"$'\n'"- /q/other.h"
+printf 'a\\ b.o c.o: x\\ y.h ../z.h \\\n  %s/./inc/../s\\#t$$.h\n\nx\\ y.h:\n' "$W" > odd.d; echo 'x' > 'x y.h'; echo > 's#t$.h'
+is "odd names in a list, and phony rules after it" "$({ printf '%s\0' "$W/sub" "$W/none.d" 0; } | "$BIN/hemod-key" --reads "$W" "$W" "$W" 2>&1; printf '%s\0' "$W/sub" "$W/odd.d" 4 'x y.h' ../z.h "$W/s#t\$.h" /q/other.h | "$BIN/hemod-key" --reads "$W" "$W" "$W" | tail -n +2)" "hemod-key: can't read $W/none.d"$'\n'"- /q/other.h"
+ln -s sys/deep linkdir; mkdir sys/deep; echo > sys/z.h; echo > z.h; sums() { printf 'a.o: %s\n' "$1" > l.d; printf '%s\0' "$W/inc" "$W/l.d" 1 ../z.h | "$BIN/hemod-key" --reads "$W" "$W" "$W" 2>&1 | grep -c "can't read"; }
+is "a linked directory and .. in a list: refused if that is another file" "$(sums ../linkdir/../z.h) $(sums "$W/linkdir/../z.h") $(sums ../inc/../z.h) $(sums ./.././sys/deep/../../z.h)" "1 1 0 0"
+no "a directory that isn't absolute is refused" bash -c 'printf "a\0/l\0000\0" | "$1" --reads /w /w /w 2>/dev/null' _ "$BIN/hemod-key"
 is "a file that is gone" "$(printf '%s\0' "$W" "$W/odd.d" 1 gone.h | "$BIN/hemod-key" --reads "$W" "$W" "$W" 2>&1; echo $?)" "hemod-key: can't read $W/gone.h"$'\n'2
 no "half a list is refused" bash -c 'printf "/w\0/l\0003\0a\0" | "$1" --reads /w /w /w 2>/dev/null' _ "$BIN/hemod-key"
 
