@@ -1,4 +1,4 @@
-# Needs Rust 1.83 or newer, and nothing else: there are no dependencies to download.
+# Needs Rust 1.90 or newer, and nothing else: there are no dependencies to download.
 CARGO  ?= cargo
 PREFIX ?= /usr/local
 B      := build

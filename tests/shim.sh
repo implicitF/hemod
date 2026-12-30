@@ -187,7 +187,7 @@ is "is every file outside the PCH, without the work directory" "$(sed 's/^[0-9a-
 is "... and is the checksum of these lines" "$sum" "$(tail -n +2 lines | sha256sum | cut -d' ' -f1)"
 is "... in which the work directory has a fixed name" "$(sed -n 's/ .*own.h//p' lines)" "$(printf 'const char dir[] = "\0WORK\0/x";\n' | sha256sum | cut -d' ' -f1)"
 is "... and a file outside it has no checksum" "$(printf '%s\0' "$W" "$W/d/$k.pch.d" 2 sys/rare.h own.h | "$BIN/hemod-key" --reads "$W/inc" "$W/inc" "$W/inc" | tail -n +2)" $'- '"$W/own.h"$'\n- '"$W/sys/rare.h"
-h() { rm -f r.o; HEMOD_DIR=d $H $I $more -c r.cpp -o r.o 2> err; echo "$? $(uses) $(cmp -s right.o r.o && echo same) $(test -e d/index && echo index)$(test -e d/changed && echo " changed")"; }
+h() { rm -f r.o; eval "$BEFORE"; HEMOD_DIR=d $H $I $more -c r.cpp -o r.o 2> err; echo "$? $(uses) $(cmp -s right.o r.o && echo same) $(test -e d/index && echo index)$(test -e d/changed && echo " changed")"; }
 index r.cpp; is "the same files: the PCH is used" "$(h)" "0 1 same index"
 # another WHAT CHANGE: after this change, the compile has to be done again without the PCH, and no other one starts with it.
 another() { cp -r inc sys r.cpp keep/; eval "$2"; clang++ -O2 $I -c r.cpp -o right.o 2>/dev/null; index r.cpp; is "$1: compiled again without the PCH, and the index is gone" "$(h)" "0 1 same  changed"; rm -rf inc sys first; cp -r keep/* .; rm -rf keep/*; }
@@ -206,6 +206,17 @@ cp sys/rare.h x; echo 'inline int rare() { return 2; }' > sys/rare.h; index r.cp
 is "a header that changes during the compile: again without the PCH, but others can use theirs" "$(DURING='cat x > sys/rare.h' h) $(wc -l < "$LOG.all")" "0 1 same index 2"
 echo 'inline int rare() { return 2; }' > sys/rare.h; index r.cpp; is "... also if another file takes its place" "$(DURING='mv x sys/rare.h' h) $(wc -l < "$LOG.all")" "0 1 same index 2"
 is "a header made right before the compile is no such case" "$(for _ in {1..20}; do cp inc/own.h x; cp x inc/own.h; index r.cpp; echo "$(h) $(wc -l < "$LOG.all")"; done | sort | uniq -c | xargs)" "20 0 1 same index 1"
+# Since Linux 6.13, a file that somebody looked at since its last change gets the exact time, not the one of the last
+# clock step. That clock can be some milliseconds behind, how many depends on luck. Here it is always 20.
+cat > late.c <<'C'
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+int clock_gettime(clockid_t c, struct timespec *t) { long n; if (c != CLOCK_REALTIME_COARSE) return (int)syscall(SYS_clock_gettime, c, t);
+	syscall(SYS_clock_gettime, CLOCK_REALTIME, t); n = (t->tv_sec * 1000000000 + t->tv_nsec) / 4000000 * 4000000 - 20000000; t->tv_sec = n / 1000000000; t->tv_nsec = n % 1000000000; return 0; }
+C
+clang -O2 -shared -fPIC -o late.so late.c
+own=$(< inc/own.h); is "... also if its time is exact" "$(export LD_PRELOAD=$W/late.so; for _ in {1..5}; do index r.cpp; echo "$(BEFORE='stat inc/own.h > /dev/null; echo "$own" > inc/own.h' h) $(wc -l < "$LOG.all")"; done | sort | uniq -c | xargs)" "5 0 1 same index 1"
 index r.cpp; mkfifo pipe; cat pipe > got & more="-MF pipe" out=$(more="-MF pipe"; timeout 10 bash -c "HEMOD_DIR=d $H $I $more -c r.cpp -o r.o"; echo "$? $(uses)"); wait $!; is "a list that goes to a pipe: no PCH, and it doesn't hang" "$out $(grep -c 'r.cpp' got) $(ls d | grep -c 'index\|changed')" "0 0 1 1"
 for f in - /dev/null; do index r.cpp; more="-MF $f"; is "... to $f: no PCH" "$(h > out; tail -1 out) $(grep -c '^r.o:' out)" "0 0 same index $([[ $f == - ]] && echo 1 || echo 0)"; done; more=
 sum=; k=$K0

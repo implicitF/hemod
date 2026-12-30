@@ -238,24 +238,29 @@ fn read_the_same(e: &Entry, k: &Key, cwd: &[u8], dir: &[u8], start: Time) -> boo
     false
 }
 
-/// The time that the kernel gives to a file that changes now. It only moves on every few
-/// milliseconds, so this waits until it is later than for any file that was finished
-/// before. Otherwise a header made just before the compile would look as if it had changed
-/// during it.
+/// The earliest time that the kernel gives to a file that changes from now on, later than
+/// that of any file that was finished before. Otherwise a header made just before the
+/// compile would look as if it had changed during it. Most files get the time of a clock
+/// that only moves on every few milliseconds, and is always a little behind. But since
+/// Linux 6.13, one that somebody looked at since its last change gets the exact time. So
+/// this waits until the slow clock has passed what the exact one shows at first.
 fn next_tick() -> Time {
+    const CLOCK_REALTIME: c_int = 0;
     const CLOCK_REALTIME_COARSE: c_int = 5;
-    let now = || {
+    let clock = |which| {
         let mut t = Timespec::default();
         // SAFETY: the structure is complete, as for any 64 bit processor.
-        unsafe { clock_gettime(CLOCK_REALTIME_COARSE, &mut t) };
+        unsafe { clock_gettime(which, &mut t) };
         (t.seconds, t.nanoseconds)
     };
-    let first = now();
+    let first = clock(CLOCK_REALTIME);
     loop {
-        std::thread::sleep(std::time::Duration::from_micros(100));
-        if now() != first {
-            return now();
+        let now = clock(CLOCK_REALTIME_COARSE);
+        // If somebody sets the clock back, don't wait until it gets there again.
+        if now > first || clock(CLOCK_REALTIME) < first {
+            return now;
         }
+        std::thread::sleep(std::time::Duration::from_micros(100));
     }
 }
 

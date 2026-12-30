@@ -13,6 +13,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 if [[ $1 != --inside ]]; then
 	[[ $EUID != 0 && $# == 1 ]] || { echo "usage (as a normal user): build.sh DIR"; exit 1; }
+	case $ROOT/ in /tmp/* | /var/tmp/*) echo "build.sh: hemod itself can't be in /tmp or /var/tmp, because they are hidden while this runs"; exit 1 ;; esac
 	mkdir -p "$1"; D=$(readlink -f "$1")
 	[[ -e $D/.hemod-vm || -z $(ls -A "$D") ]] || { echo "$D has other files. Use a new directory, because this one deletes and replaces some."; exit 1; }
 	touch "$D/.hemod-vm"
