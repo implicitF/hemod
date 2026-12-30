@@ -3,7 +3,7 @@
 # when dynamic symbols change or collide. Takes a few seconds.
 . "$(dirname "$0")/lib.sh"
 export LC_ALL=C CCACHE_DISABLE=1 HEMOD_REAL_CXX=clang++; unset HEMOD_DIR
-make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
+build_hemod || exit 1
 W=$(mktemp -d) && SHM=$(mktemp -d /dev/shm/hemodtest-XXXXXX) || exit 1
 trap 'rm -rf "$W" "$SHM"' EXIT; cd "$W" || exit 1
 

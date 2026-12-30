@@ -7,7 +7,7 @@
 if [[ $1 != --inside ]]; then
 	[[ $EUID != 0 ]] || { echo "run this as a normal user"; exit 1; }
 	grep -q "^$(id -un):" /etc/subuid || { echo "portage-root.sh: skipped, because /etc/subuid has no range for $(id -un)"; exit 0; }
-	make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
+	build_hemod || exit 1
 	exec timeout 110 unshare --map-root-user --map-auto -m -p -f --kill-child --mount-proc "$(readlink -f "$0")" --inside
 fi
 set -e

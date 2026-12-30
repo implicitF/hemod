@@ -5,7 +5,7 @@
 # portage-root.sh covers emerge as root with userpriv and Portage's sandboxes.
 . "$(dirname "$0")/lib.sh"
 [[ $EUID != 0 ]] || { echo "run this as a normal user"; exit 1; }
-make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
+build_hemod || exit 1
 W=$(mktemp -d /tmp/hemod-tests.XXXXXX) && SHM=$(mktemp -d /dev/shm/hemodtest-XXXXXX) || exit 1
 stop() { # stop builds that are still running before deleting their files
 	local pids; mapfile -t pids < <(cat "$W/pids" 2>/dev/null)

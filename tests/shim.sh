@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests hemocc, hemocc++ and hemod-key on their own. Needs clang. Takes a few seconds.
 . "$(dirname "$0")/lib.sh"
-make -s -C "$ROOT/shim-c" || exit 1
+build_hemod || exit 1
 W=$(mktemp -d) && trap 'rm -rf "$W"' EXIT && cd "$W" || exit 1
 
 cat > show.c <<'C'
@@ -47,7 +47,7 @@ cp "$BIN/hemocc" self2 && mkdir c1 c2 && cp self2 c1/clang++ && cp self2 c2/clan
 has "copies of itself named clang++ can't loop" "$(PATH=$W/c1:$W/c2:$PATH timeout 5 "$BIN/hemocc++" 2>&1)" 'called as "clang++"'
 ln -s "$BIN/hemocc" hemocc++-23; has "refuses names it doesn't support" "$(./hemocc++-23 2>&1)" 'called as "hemocc++-23"'
 has "refuses a compiler with options" "$(HEMOD_REAL_CXX='clang++ -m32' "$BIN/hemocc++" 2>&1)" "can't find the real compiler"
-yes "builds with the user's own CPPFLAGS" make -s -C "$ROOT/shim-c" B="$W/b" CPPFLAGS=-DX
+[[ ${HEMOD_SHIM:-rust} != c ]] || yes "builds with the user's own CPPFLAGS" make -s -C "$ROOT/shim-c" B="$W/b" CPPFLAGS=-DX
 
 echo "real compiler"
 printf '#include <vector>\nint f(int n) { return (int)std::vector<int>(n).size(); }\n' > a.cpp; echo 'int g(void) { return 1; }' > b.c
