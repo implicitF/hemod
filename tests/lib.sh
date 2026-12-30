@@ -34,8 +34,9 @@ case \$HEMODTEST in *slowplan*) sleep 1 ;; *badplan*) echo "hemod-plan: on purpo
 exit \$rc
 P
 chmod 755 "$W/planner"
-sed "s#=\"hemocc#=\"$BIN/hemocc#; s#=\"hemod-plan#=\"$W/planner#" "$ROOT/portage/env/hemod.conf" > "$C/etc/portage/env/hemod.conf"
-printf '=test-hemod/%s-1 hemod.conf\n' on own nin > "$C/etc/portage/package.env/hemod"
+sed "s#=\"hemocc#=\"$BIN/hemocc#; s#=\"hemod-plan#=\"$W/planner#; s#^\(HEMOD_ALLOWLIST\)=.*#\1=\"$C/allow\"#" "$ROOT/portage/env/hemod.conf" > "$C/etc/portage/env/hemod.conf"
+printf '=test-hemod/%s hemod.conf\n' on-1 own-1 nin-1 nin-2 > "$C/etc/portage/package.env/hemod"
+printf 'test-hemod/%s-1\n' on own nin > "$C/allow" # not nin-2
 cat > "$O/test-hemod/on/on-1.ebuild" <<'B'
 EAPI=8
 DESCRIPTION="hemod test"
@@ -91,6 +92,7 @@ src_install() {
 	insinto /usr/share/hemodtest; doins b/*.o; ninja -C b
 }
 B
+cp "$O/test-hemod/nin/nin-1.ebuild" "$O/test-hemod/nin/nin-2.ebuild"
 }
 
 # Makes a copy of this system's Portage configuration in $W/config, for building
@@ -101,8 +103,9 @@ PF=$(basename "$E" .ebuild) CAT=$(basename "$(dirname "$(dirname "$E")")")
 C=$W/config; mkdir -p "$C/etc"; cp -rL /etc/portage "$C/etc/portage" 2>/dev/null
 rm -rf "$C/etc/portage/make.profile"; ln -s "$(readlink -f /etc/portage/make.profile)" "$C/etc/portage/make.profile"
 mkdir -p "$C/etc/portage/env"; echo "source '$ROOT/portage/bashrc'" >> "$C/etc/portage/bashrc"
-sed "s#=\"hemocc#=\"$BIN/hemocc#; s#=\"hemod-plan#=\"$PLAN#" "$ROOT/portage/env/hemod.conf" > "$C/etc/portage/env/hemod-test.conf"
+sed "s#=\"hemocc#=\"$BIN/hemocc#; s#=\"hemod-plan#=\"$PLAN#; s#^\(HEMOD_ALLOWLIST\)=.*#\1=\"$C/allow\"#" "$ROOT/portage/env/hemod.conf" > "$C/etc/portage/env/hemod-test.conf"
 printf 'CC="clang"\nCXX="clang++"\n' > "$C/etc/portage/env/clang-test.conf"
+echo "$CAT/$PF" > "$C/allow"
 if [[ -d $C/etc/portage/package.env ]]; then PE=$C/etc/portage/package.env/zz-hemod-test; else PE=$C/etc/portage/package.env; fi
 
 [[ -f $PE ]] && cp "$PE" "$C/package.env.orig"

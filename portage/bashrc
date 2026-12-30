@@ -8,6 +8,8 @@
 # Then call hemod_sweep, hemod_check, hemod_setup and hemod_cleanup from them.
 #
 # Nothing here runs unless a package sets HEMOD_ENABLE=yes (see env/hemod.conf).
+# Even then, a package only gets precompiled headers if its exact version is in
+# the file HEMOD_ALLOWLIST. Without that file, no package does.
 # Problems in hemod_setup never stop a build: it goes on without hemod.
 
 # Stop early, with a clear message, if the compiler the wrapper needs is missing.
@@ -102,10 +104,24 @@ _hemod_finish_planner() {
 	fi
 }
 
+# Is this exact version of the package in the list? Each line is one
+# category/package-version. Nothing in it is a pattern, so one line can never
+# turn on a package that nobody compared.
+_hemod_allowed() {
+	local name rest
+	[[ -f ${HEMOD_ALLOWLIST} && -r ${HEMOD_ALLOWLIST} && -n ${CATEGORY} && -n ${PF} ]] || return 1
+	while read -r name rest || [[ -n ${name} ]]; do
+		[[ ${name} == "${CATEGORY}/${PF}" ]] && return 0
+	done < "${HEMOD_ALLOWLIST}"
+	return 1
+}
+
 hemod_setup() {
 	[[ ${HEMOD_ENABLE} == yes && -d ${T} ]] || return 0
 	hemod_cleanup # from an earlier attempt in the same build directory, or an earlier call
 	hemod_sweep
+	# Without HEMOD_DIR, hemocc++ only runs Clang.
+	_hemod_allowed || { einfo "hemod: no precompiled headers, because ${CATEGORY}/${PF} isn't in ${HEMOD_ALLOWLIST:-an allowlist}"; return 0; }
 
 	local dir
 	_hemod_new_dir || { ewarn "hemod: no directory in /dev/shm, building without it"; return 0; }

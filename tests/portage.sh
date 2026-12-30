@@ -19,10 +19,11 @@ trap stop EXIT; trap 'exit 1' INT TERM HUP
 
 echo "hook functions"
 unit() { # unit CODE [USER_HOOKS]: runs code with the hooks loaded and Portage's helpers replaced
-	HEMOD_ENABLE=yes HEMOD_SHM_ROOT=$U/shm T=$U/t ${group} ${limit} bash -c '
+	HEMOD_ENABLE=yes HEMOD_SHM_ROOT=$U/shm T=$U/t HEMOD_ALLOWLIST=${ALLOW-$W/allow} CATEGORY=cat PF=pkg-1.0-r1 ${group} ${limit} bash -c '
 		register_die_hook() { :; }; ewarn() { echo "warn: $*"; }; einfo() { echo "info: $*"; }; die() { echo "die: $*"; exit 1; }
 		eval "$3"; . "$1"; eval "$2"' _ "$ROOT/portage/bashrc" "$1" "${2-}" 2>&1
 }
+echo cat/pkg-1.0-r1 > "$W/allow"
 fresh() { U=$(mktemp -d "$W/unit.XXXX"); mkdir "$U/shm" "$U/t"; }
 fresh; unit 'hemod_setup; kill -9 $$' >/dev/null 2>&1; n=$(ls "$U/shm" | wc -l); unit 'hemod_setup; ls "$HEMOD_SHM_ROOT" | wc -l; hemod_cleanup' > "$U/out"
 is "a killed build leaves a directory, and the next one removes it" "$n $(cat "$U/out") $(ls "$U/shm" | wc -l)" "1 1 0"
@@ -57,6 +58,22 @@ fresh; is "a user's hook that only mentions hemod is still wrapped" "$(unit 'pre
 fresh; is "a user's hook may call hemod itself" "$(unit 'pre_src_compile; ls "$HEMOD_SHM_ROOT" | wc -l; [[ -d $HEMOD_DIR ]] && echo set' 'pre_src_compile() { hemod_setup; }')" $'1\nset'
 has "a compiler value with options is caught early" "$(HEMOD_REAL_CXX='clang++ -m32' unit 'type() { [[ $2 != *" "* ]]; }; hemod_check')" 'die: hemod is enabled for this package, but "clang++ -m32"'
 
+echo "allowlist"
+allowed() { # allowed NAME YES|NO LIST: does this list give the package a directory?
+	fresh; printf "$3" > "$U/allow"; [[ $1 != unreadable* ]] || chmod 000 "$U/allow"
+	is "$1: $2" "$(ALLOW=$U/allow unit 'hemod_setup; [[ -d $HEMOD_DIR ]] && echo yes || echo "no dir=[$HEMOD_DIR] $(ls "$HEMOD_SHM_ROOT" | wc -l)"' | tail -1)" "$([[ $2 == yes ]] && echo yes || echo "no dir=[] 0")"
+}
+allowed "the exact version" yes '# comment\n\ncat/other-1\n  cat/pkg-1.0-r1\t# compared\n'
+allowed "the last line without a line break" yes 'cat/other-1\ncat/pkg-1.0-r1'
+allowed "an empty list" no ''
+allowed "unreadable list" no 'cat/pkg-1.0-r1\n'
+for l in 'cat/pkg' 'cat/pkg-1.0' 'cat/pkg-1.0-r10' 'cat/pkg-1.0-r1x' 'pkg-1.0-r1' 'cat/*' '*/*' '*' 'cat/pkg-1?0-r1' '>=cat/pkg-1.0-r1' '#cat/pkg-1.0-r1' '# cat/pkg-1.0-r1' 'other/pkg-1.0-r1' 'cat/pkg-1.0-r1:0'; do
+	allowed "only \"$l\"" no "$l\n"
+done
+fresh; is "no list: no precompiled headers, and it says so" "$(ALLOW= unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"')" $'info: hemod: no precompiled headers, because cat/pkg-1.0-r1 isn\'t in an allowlist\ndir=[]'
+fresh; is "a list that is a directory or missing" "$(for a in "$U" "$U/none"; do ALLOW=$a unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"' | tail -1; done)" $'dir=[]\ndir=[]'
+is "hemod.conf names a list that isn't there by default" "$(sed -n 's/^HEMOD_ALLOWLIST=//p' "$ROOT/portage/env/hemod.conf")" '"/etc/portage/hemod.allow"'
+
 echo "ebuild runs"
 scratch_portage
 # e NAME PACKAGE PHASES...: run one build with its own work directory
@@ -64,7 +81,7 @@ e() {
 	local n=$1 p=$2; shift 2; mkdir -p "$W/$n" "$SHM/${share:-$n}"
 	PORTAGE_CONFIGROOT=$C PORTAGE_TMPDIR=$W/$n HEMOD_SHM_ROOT=$SHM/${share:-$n} PORTAGE_USERNAME=$(id -un) PORTAGE_GRPNAME=$(id -gn) \
 	FEATURES="-ccache -buildpkg -userpriv -usersandbox -network-sandbox -ipc-sandbox -pid-sandbox -userfetch -xattr" \
-		timeout 60 ebuild "$O/test-hemod/$p/$p-1.ebuild" "$@" > "$W/$n/log" 2>&1 &
+		timeout 60 ebuild "$O/test-hemod/$p/$p-${ver:-1}.ebuild" "$@" > "$W/$n/log" 2>&1 &
 	echo $! >> "$W/pids"; wait $!; echo $? > "$W/$n/rc"
 }
 t() { echo "$W/$1/portage/test-hemod/${2:-on}-1/temp"; }
@@ -72,7 +89,7 @@ started() { for _ in {1..300}; do [[ -e $(t "$1")/started ]] && return; sleep 0.
 left() { ls "$SHM/$1" | wc -l; }
 e warm on clean # fill Portage's metadata cache once, so the parallel runs don't race for it
 e ok on clean install & e off off clean install & e own own clean install &
-e nin nin clean install & HEMODTEST=slowplan e slowplan nin clean install & HEMODTEST=badplan e badplan nin clean install & HEMODTEST=badpch e badpch nin clean install &
+e nin nin clean install & ver=2 e unlisted nin clean install & HEMODTEST=slowplan e slowplan nin clean install & HEMODTEST=badplan e badplan nin clean install & HEMODTEST=badpch e badpch nin clean install &
 HEMODTEST=slowplan-early e early nin clean compile &
 HEMODTEST=die e die on clean compile & HEMODTEST=subshell e subshell on clean compile & HEMODTEST=emake e emake on clean compile &
 HEMOD_REAL_CXX=missing-compiler e missing on clean compile &
@@ -125,6 +142,9 @@ has "Ninja package: says how it went" "$(log nin)" "hemod: 6 of 6 C++ compiles c
 has "Ninja package: src_install compiles nothing again" "$(log nin | tail -30)" "ninja: no work to do."
 has "Ninja package: the planner is not a child of the build's shell" "$(log nin)" "children=[]"
 for n in slowplan badplan badpch; do is "$n: succeeds, with the same objects" "$(rc $n) $(objects $n | diff <(objects nin) - | wc -l)" "0 0"; done
+is "a version that isn't in the allowlist: builds with the same objects" "$(rc unlisted) $(cd "$W/unlisted/portage/test-hemod/nin-2/image/usr/share/hemodtest" && sha256sum *.o | diff <(objects nin) - | wc -l)" "0 0"
+has "... says that it gets no PCH" "$(log unlisted)" "hemod: no precompiled headers, because test-hemod/nin-2 isn't in "
+is "... and never starts the planner" "$(ls "$W/unlisted/portage/test-hemod/nin-2/temp" | grep -c hemod) $(left unlisted)" "0 0"
 has "a slow planner: the compiles wait for it" "$(log slowplan)" "after: KEY.pch index planning"
 has "a planner that fails: says so" "$(log badplan)" "hemod: hemod-plan: on purpose"
 has "PCHs that don't work: says so" "$(log badpch)" "hemod: 6 compiles failed with a PCH, and were repeated without it."
