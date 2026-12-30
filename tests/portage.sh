@@ -19,11 +19,11 @@ trap stop EXIT; trap 'exit 1' INT TERM HUP
 
 echo "hook functions"
 unit() { # unit CODE [USER_HOOKS]: runs code with the hooks loaded and Portage's helpers replaced
-	HEMOD_ENABLE=yes HEMOD_SHM_ROOT=$U/shm T=$U/t HEMOD_ALLOWLIST=${ALLOW-$W/allow} CATEGORY=cat PF=pkg-1.0-r1 ${group} ${limit} bash -c '
+	HEMOD_ENABLE=yes HEMOD_SHM_ROOT=$U/shm T=$U/t HEMOD_ALLOWLIST=${ALLOW-$W/allow} HEMOD_VERIFIED=${VERIFIED-$W/verified} CATEGORY=cat PF=pkg-1.0-r1 ${group} ${limit} bash -c '
 		register_die_hook() { :; }; ewarn() { echo "warn: $*"; }; einfo() { echo "info: $*"; }; die() { echo "die: $*"; exit 1; }
 		eval "$3"; . "$1"; eval "$2"' _ "$ROOT/portage/bashrc" "$1" "${2-}" 2>&1
 }
-echo cat/pkg-1.0-r1 > "$W/allow"
+echo cat/pkg-1.0-r1 > "$W/allow"; mkdir -p "$W/verified/cat"; echo x > "$W/verified/cat/pkg-1.0-r1.txt"
 fresh() { U=$(mktemp -d "$W/unit.XXXX"); mkdir "$U/shm" "$U/t"; }
 fresh; unit 'hemod_setup; kill -9 $$' >/dev/null 2>&1; n=$(ls "$U/shm" | wc -l); unit 'hemod_setup; ls "$HEMOD_SHM_ROOT" | wc -l; hemod_cleanup' > "$U/out"
 is "a killed build leaves a directory, and the next one removes it" "$n $(cat "$U/out") $(ls "$U/shm" | wc -l)" "1 1 0"
@@ -73,9 +73,24 @@ for l in 'cat/pkg' 'cat/pkg-1.0' 'cat/pkg-1.0-r10' 'cat/pkg-1.0-r1x' 'pkg-1.0-r1
 done
 fresh; is "no list: no precompiled headers, and it says so" "$(ALLOW= unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"')" $'info: hemod: no precompiled headers, because cat/pkg-1.0-r1 isn\'t in an allowlist\ndir=[]'
 fresh; echo cat/pkg-1.0-r1 > "$U/allow"; chmod 000 "$U/allow"; has "a list that can't be read: says so" "$(ALLOW=$U/allow unit hemod_setup)" "warn: hemod: no precompiled headers, because user $(id -un) can't read $U/allow"
-fresh; mkdir "$U/t/hemod-headers"; has "taken off the list after an attempt: warns about its objects" "$(ALLOW= unit hemod_setup)" "warn: hemod: an earlier attempt already compiled files with them."
+fresh; mkdir "$U/t/hemod-headers"; touch "$U/t/hemod-headers/k.h"; has "taken off the list after an attempt: warns about its objects" "$(ALLOW= unit hemod_setup)" "warn: hemod: an earlier attempt already compiled files with them."
+fresh; mkdir "$U/t/hemod-headers"; touch "$U/t/hemod-headers/k.probe.h"; no "... but not if that attempt had no precompiled header" grep -q "earlier attempt" <<<"$(ALLOW= unit hemod_setup)"
 fresh; is "a list that is a directory or missing" "$(for a in "$U" "$U/none"; do ALLOW=$a unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"' | tail -1; done)" $'dir=[]\ndir=[]'
 is "hemod.conf names a list that isn't there by default" "$(sed -n 's/^HEMOD_ALLOWLIST=//p' "$ROOT/portage/env/hemod.conf")" '"/etc/portage/hemod.allow"'
+
+is "hemod.conf names a folder for records that isn't there by default" "$(sed -n 's/^HEMOD_VERIFIED=//p' "$ROOT/portage/env/hemod.conf")" '"/etc/portage/hemod.verified"'
+
+echo "records"
+planner() { fresh; mkdir -p "$U/w/b" "$U/v/cat"; touch "$U/w/b/build.ninja"; printf '#!/bin/bash\ntouch "$2/started"; echo "0 of 1, stale"; echo "  stale: a  *  b"; echo "  stale: c"; echo "  not: 1, x"\n' > "$U/plan"; chmod +x "$U/plan"; }
+p() { WORKDIR=$U/w HEMOD_PLAN=$U/plan unit 'hemod_setup; hemod_cleanup'; }
+for v in "" "$W/none" "$W/verified/cat"; do planner; out=$(VERIFIED=$v p); is "no record in \"${v##*/}\": the planner doesn't start, and there is a warning" "$(grep -c "^warn: hemod: no precompiled headers, because there is no record of cat/pkg-1.0-r1" <<<"$out") $(ls "$U/shm" "$U/t" | grep -c log)" "1 0"; done
+planner; echo x > "$U/v/cat/pkg-1.0-r1.txt"; chmod 000 "$U/v/cat/pkg-1.0-r1.txt"; has "a record that can't be read" "$(VERIFIED=$U/v p)" "that user $(id -un) can read"
+planner; is "a stale record: warns, with each reason as it is" "$(p)" "info: hemod: 0 of 1, stale
+warn: hemod: the record of cat/pkg-1.0-r1 is stale, so it was built without precompiled headers:
+warn: hemod:   a  *  b
+warn: hemod:   c
+warn: hemod: compare the package with hemod's tests/compare-package.sh --record, and copy the new record there."
+planner; mkdir "$U/t/hemod-headers"; touch "$U/t/hemod-headers/k.h"; is "stale or without a record after an attempt that had one: warns about its objects" "$(p | grep -c "earlier attempt")$(VERIFIED= p | grep -c "earlier attempt")" 11
 
 echo "ebuild runs"
 scratch_portage
@@ -93,6 +108,8 @@ left() { ls "$SHM/$1" | wc -l; }
 e warm on clean # fill Portage's metadata cache once, so the parallel runs don't race for it
 e ok on clean install & e off off clean install & e own own clean install &
 e nin nin clean install & ver=2 e unlisted nin clean install & HEMODTEST=slowplan e slowplan nin clean install & HEMODTEST=badplan e badplan nin clean install & HEMODTEST=badpch e badpch nin clean install &
+mkdir -p "$W/v/test-hemod"; sed 's/ -O2 / -O3 /' "$C/verified/test-hemod/nin-1.txt" > "$W/v/test-hemod/nin-1.txt"
+HEMOD_VERIFIED=$W/v e stale nin clean install & HEMOD_VERIFIED=$W/v/none e norecord nin clean install & HEMODTEST=patched e patched nin clean install &
 HEMODTEST=slowplan-early e early nin clean compile &
 HEMODTEST=die e die on clean compile & HEMODTEST=subshell e subshell on clean compile & HEMODTEST=emake e emake on clean compile &
 HEMOD_REAL_CXX=missing-compiler e missing on clean compile &
@@ -148,6 +165,13 @@ for n in slowplan badplan badpch; do is "$n: succeeds, with the same objects" "$
 is "a version that isn't in the allowlist: builds with the same objects" "$(rc unlisted) $(cd "$W/unlisted/portage/test-hemod/nin-2/image/usr/share/hemodtest" && sha256sum *.o | diff <(objects nin) - | wc -l)" "0 0"
 has "... says that it gets no PCH" "$(log unlisted)" "hemod: no precompiled headers, because test-hemod/nin-2 isn't in "
 is "... and never starts the planner" "$(ls "$W/unlisted/portage/test-hemod/nin-2/temp" | grep -c hemod) $(left unlisted)" "0 0"
+is "a stale record, or none: builds with the same objects" "$(for n in stale norecord; do rc $n; objects $n | diff <(objects nin) - | wc -l; left $n; done | tr '\n' ' ')" "0 0 0 0 0 0 "
+has "a stale record: says why" "$(log stale)" "hemod:   other flags (new: -O2; gone: -O3)"
+has "... and that it should be checked again" "$(log stale)" "tests/compare-package.sh --record"
+has "no record: says so" "$(log norecord)" "because there is no record of test-hemod/nin-1 in $W/v/none"
+has "a user's patch: no PCH, because that source was never compared" "$(rc patched) $(log patched)" "hemod:   WORK/a.cpp changed"
+for n in stale norecord patched; do has "$n: nothing but the lock was ever in /dev/shm" "$(log $n)" "after: $([[ $n == norecord ]] || echo planning)"; no "$n: no PCH" grep -q "after:.*pch" "$W/$n/log"; done
+is "... and nothing is left there" "$(left patched)" 0
 has "a slow planner: the compiles wait for it" "$(log slowplan)" "after: KEY.pch index planning"
 has "a planner that fails: says so" "$(log badplan)" "hemod: hemod-plan: on purpose"
 has "PCHs that don't work: says so" "$(log badpch)" "hemod: 6 compiles failed with a PCH, and were repeated without it."

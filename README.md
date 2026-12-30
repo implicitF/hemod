@@ -11,7 +11,8 @@ Many C++ packages re-read the same Qt and standard library headers in every file
 - **Done:** Milestone 0, a hand-made test to see whether the idea pays off.
 - **Done:** Milestone 1, the compiler wrapper and the Portage hooks.
 - **Done:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones. They are off by default, and only packages in an [allowlist](portage/hemod.allow) get them.
-- **Next:** Milestone 3, many more packages, and tests in a virtual machine.
+- **Done:** Milestone 3, strict records. If anything has changed since a package was compared, it builds without precompiled headers.
+- **Next:** Milestone 4, many more packages, and tests in a virtual machine.
 
 ## Results so far
 
@@ -19,8 +20,8 @@ The whole compile phase, including everything `hemod` adds, with Clang 23 and 32
 
 | Package | Clang | With `hemod` | Speedup |
 |---|---|---|---|
-| `kde-frameworks/kwidgetsaddons` 6.32.0 | 11.41 s | 6.88 s | 1.66x |
-| `kde-frameworks/solid` 6.32.0 | 13.25 s | 8.97 s | 1.48x |
+| `kde-frameworks/kwidgetsaddons` 6.32.0 | 10.98 s | 6.81 s | 1.61x |
+| `kde-frameworks/solid` 6.32.0 | 12.93 s | 8.83 s | 1.46x |
 
 Eight packages that got precompiled headers were built with and without them. In seven, every object and installed file came out byte-identical. The eighth, `taglib`, shows why each package has to be checked: with the precompiled header, one of its functions calls a different operator.
 
@@ -28,17 +29,27 @@ These two packages suit the idea well. Others gain less or nothing: `exiv2`, `gl
 
 ## How it works
 
-1. **When the compile phase starts,** the planner `hemod-plan` reads the package's list of compiles from Ninja, finds the system headers its files share, and builds a precompiled header for each group of files with the same flags. That takes one to three seconds, next to the first build steps.
+1. **When the compile phase starts,** the planner `hemod-plan` reads the package's list of compiles from Ninja, finds the system headers its files share, checks that everything is as in the package's record, and builds a precompiled header for each group of files with the same flags. That takes one to three seconds, next to the first build steps.
 2. **During it,** the compiler wrapper `hemocc++` looks up each file and adds the matching precompiled header. Anything else goes to the real compiler unchanged. If a compile fails with the header, it is repeated without it.
 3. **Afterwards,** everything is deleted. Nothing runs in the background.
 
 ## Which packages use it
 
-None, until you say so. A package only gets precompiled headers if its exact version is in `/etc/portage/hemod.allow`, and `package.env` sets `hemod.conf` for it. [`portage/hemod.allow`](portage/hemod.allow) lists the versions that were checked, and [`verified/`](verified) has the result for each: whether any object or installed file differs, and whether any function calls something else. To check another package:
+None, until you say so. A package only gets precompiled headers if:
+
+- `package.env` sets `hemod.conf` for it,
+- its exact version is in `/etc/portage/hemod.allow`, and
+- `/etc/portage/hemod.verified` has a record of its comparison that still fits.
+
+[`portage/hemod.allow`](portage/hemod.allow) lists the versions that were checked, and [`verified/`](verified) has the record for each. It says whether any object or installed file differs, and whether any function calls something else. It also locks what that result depends on: Clang itself, the flags, and a checksum of every file that those compiles read. After an update of Clang, GCC, glibc or Qt, or with a patch of your own, the record is stale. The package then builds normally, and Portage shows what changed.
+
+The records here fit the machine they were made on. To make one for yours:
 
 ```sh
 tests/compare-package.sh --record /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
 ```
+
+The result is written to `verified/`. `hemod` doesn't use ccache for compiles with a precompiled header, so if you often build the same version again, plain Clang with ccache can be faster.
 
 ## Why it needs care
 

@@ -32,7 +32,7 @@ gone() { for _ in {1..50}; do [[ $(left "$1") == 0 ]] && break; sleep 0.1; done;
 log() { cat "$W/$1/log"; }; rc() { cat "$W/$1/rc"; }
 export -f m; export W C O
 m warm off
-m ok on & m own own & m nin nin & HEMODTEST=slowplan-early m early nin &
+m ok on & m own own & m nin nin & HEMODTEST=slowplan-early m early nin & HEMODTEST=patched m patched nin &
 for n in die subshell emake selfkill; do HEMODTEST=$n m $n on & done
 for s in INT TERM; do ( # stop emerge the way Ctrl-C or a shutdown does
 	HEMODTEST=wait setsid bash -c "trap : INT TERM; echo \$\$ > $W/$s.sid; m $s on" & started $s; pkill -$s -s "$(cat "$W/$s.sid")"; gone $s > "$W/$s.left"; wait ) 2>/dev/null &
@@ -56,6 +56,9 @@ has "with the planner, userpriv and the sandboxes: uses a PCH" "$(rc nin) $(log 
 has "... says how it went" "$(log nin)" "hemod: 6 of 6 C++ compiles can use a PCH"
 no "... without a sandbox violation" grep -qi "access violation" "$W/nin/log"
 is "... and leaves nothing in /dev/shm" "$(left nin) $(gone early)" "0 0"
+has "a user's patch, so the record is stale: installs without a PCH" "$(rc patched) $(log patched)" "hemod:   WORK/a.cpp changed"
+is "... with a warning at the end of emerge, too" "$(sed '1,/Installing/d' "$W/patched/log" | grep -c "the record of test-hemod/nin-1 is stale")" 1
+is "... and nothing left in /dev/shm" "$(rc patched) $(grep -c "after:.*pch" "$W/patched/log") $(left patched)" "0 0 0"
 for n in die subshell emake selfkill; do
 	yes "build ended by $n: fails" test "$(rc $n)" != 0
 	is "build ended by $n: nothing left in /dev/shm" "$(test -s "$(t $n)/target" && echo had one) $(left $n)" "had one 0"
