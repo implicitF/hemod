@@ -29,7 +29,7 @@ shift $((OPTIND - 1))
 E=$1 JOBS=${JOBS:-$([[ $LIMITED ]] && nproc || echo 32)} DIR=${DIR:-$([[ $LIMITED ]] && echo /var/tmp || echo /tmp)}
 [[ " $variants " != *" hemod "* || " ${variants%%hemod*}" == *" clang "* ]] || { echo "hemod needs clang before it, for its record"; exit 1; }
 [[ -f $E && $EUID != 0 ]] || { echo "usage (as a normal user): bench.sh [-v VARIANTS] [-r ROUNDS] [-o RESULTS.tsv] [-p RUNS] FILE.ebuild"; exit 1; }
-make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
+build_hemod || exit 1
 W=$(mktemp -d "$DIR/hemod-bench.XXXXXX") || exit 1
 trap '[[ ! $watcher ]] || kill "$watcher" 2>/dev/null; chmod -R u+w "$W" 2>/dev/null; rm -rf "$(readlink "$W/shm")" "$W"' EXIT
 package_config; mkdir "$W/tmp"

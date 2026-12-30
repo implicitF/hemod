@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests hemocc, hemocc++ and hemod-key on their own. Needs clang. Takes a few seconds.
 . "$(dirname "$0")/lib.sh"
-make -s -C "$ROOT/shim-c" || exit 1
+build_hemod || exit 1
 W=$(mktemp -d) && trap 'rm -rf "$W"' EXIT && cd "$W" || exit 1
 
 cat > show.c <<'C'
@@ -47,7 +47,7 @@ cp "$BIN/hemocc" self2 && mkdir c1 c2 && cp self2 c1/clang++ && cp self2 c2/clan
 has "copies of itself named clang++ can't loop" "$(PATH=$W/c1:$W/c2:$PATH timeout 5 "$BIN/hemocc++" 2>&1)" 'called as "clang++"'
 ln -s "$BIN/hemocc" hemocc++-23; has "refuses names it doesn't support" "$(./hemocc++-23 2>&1)" 'called as "hemocc++-23"'
 has "refuses a compiler with options" "$(HEMOD_REAL_CXX='clang++ -m32' "$BIN/hemocc++" 2>&1)" "can't find the real compiler"
-yes "builds with the user's own CPPFLAGS" make -s -C "$ROOT/shim-c" B="$W/b" CPPFLAGS=-DX
+[[ ${HEMOD_SHIM:-rust} != c ]] || yes "builds with the user's own CPPFLAGS" make -s -C "$ROOT/shim-c" B="$W/b" CPPFLAGS=-DX
 
 echo "real compiler"
 printf '#include <vector>\nint f(int n) { return (int)std::vector<int>(n).size(); }\n' > a.cpp; echo 'int g(void) { return 1; }' > b.c
@@ -170,6 +170,7 @@ index a.cpp; HEMOD_DIR=d HEMOD_REAL_CC=$W/logs "$BIN/hemocc" -O2 -c a.cpp -o a.o
 rm d/index; HEMOD_DIR=d $H -c a.cpp -o a.o; is "no index: works" "$? $(uses)" "0 0"
 index a.cpp; out=$(FAILPCH=1 HEMOD_DIR=d $H -c a.cpp -o a.o 2>&1); is "a compile that fails with the PCH runs again without it" "$? $(uses) [$out] $(cmp plain.o a.o && echo same)" "0 1 [] same"
 is "... and is noted" "$(cat d/failed)" "a.cpp"$'\t'"error: only with the PCH"
+index a.cpp; mkdir d/failed; out=$(FAILPCH=1 HEMOD_DIR=d $H -c a.cpp -o a.o 2>&1); is "... or not, without a word about it" "$? [$out] $(cmp plain.o a.o && echo same)" "0 [] same"; rmdir d/failed
 index broken.cpp; echo 'int x = "";' > broken.cpp; out=$(HEMOD_DIR=d $H -c broken.cpp -o b.o 2>&1); is "a real error is shown once, with its exit status" "$? $(grep -c 'error: cannot init' <<<"$out")" "1 1"
 index a.cpp; printf '#include <vector>\n#warning look\nint w;\n' > warn.cpp; index warn.cpp; has "warnings are passed on" "$(HEMOD_DIR=d $H -c warn.cpp -o w.o 2>&1)" "warning: look"
 index a.cpp; rm -f a.o; ( KILLME=TERM HEMOD_DIR=d $H -c a.cpp -o a.o ) 2>/dev/null; is "a killed compile isn't repeated" "$? $(test -e a.o || echo none)" "143 none"
@@ -186,7 +187,7 @@ is "is every file outside the PCH, without the work directory" "$(sed 's/^[0-9a-
 is "... and is the checksum of these lines" "$sum" "$(tail -n +2 lines | sha256sum | cut -d' ' -f1)"
 is "... in which the work directory has a fixed name" "$(sed -n 's/ .*own.h//p' lines)" "$(printf 'const char dir[] = "\0WORK\0/x";\n' | sha256sum | cut -d' ' -f1)"
 is "... and a file outside it has no checksum" "$(printf '%s\0' "$W" "$W/d/$k.pch.d" 2 sys/rare.h own.h | "$BIN/hemod-key" --reads "$W/inc" "$W/inc" "$W/inc" | tail -n +2)" $'- '"$W/own.h"$'\n- '"$W/sys/rare.h"
-h() { rm -f r.o; HEMOD_DIR=d $H $I $more -c r.cpp -o r.o 2> err; echo "$? $(uses) $(cmp -s right.o r.o && echo same) $(test -e d/index && echo index)$(test -e d/changed && echo " changed")"; }
+h() { rm -f r.o; eval "$BEFORE"; HEMOD_DIR=d $H $I $more -c r.cpp -o r.o 2> err; echo "$? $(uses) $(cmp -s right.o r.o && echo same) $(test -e d/index && echo index)$(test -e d/changed && echo " changed")"; }
 index r.cpp; is "the same files: the PCH is used" "$(h)" "0 1 same index"
 # another WHAT CHANGE: after this change, the compile has to be done again without the PCH, and no other one starts with it.
 another() { cp -r inc sys r.cpp keep/; eval "$2"; clang++ -O2 $I -c r.cpp -o right.o 2>/dev/null; index r.cpp; is "$1: compiled again without the PCH, and the index is gone" "$(h)" "0 1 same  changed"; rm -rf inc sys first; cp -r keep/* .; rm -rf keep/*; }
@@ -205,6 +206,17 @@ cp sys/rare.h x; echo 'inline int rare() { return 2; }' > sys/rare.h; index r.cp
 is "a header that changes during the compile: again without the PCH, but others can use theirs" "$(DURING='cat x > sys/rare.h' h) $(wc -l < "$LOG.all")" "0 1 same index 2"
 echo 'inline int rare() { return 2; }' > sys/rare.h; index r.cpp; is "... also if another file takes its place" "$(DURING='mv x sys/rare.h' h) $(wc -l < "$LOG.all")" "0 1 same index 2"
 is "a header made right before the compile is no such case" "$(for _ in {1..20}; do cp inc/own.h x; cp x inc/own.h; index r.cpp; echo "$(h) $(wc -l < "$LOG.all")"; done | sort | uniq -c | xargs)" "20 0 1 same index 1"
+# Since Linux 6.13, a file that somebody looked at since its last change gets the exact time, not the one of the last
+# clock step. That clock can be some milliseconds behind, how many depends on luck. Here it is always 20.
+cat > late.c <<'C'
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+int clock_gettime(clockid_t c, struct timespec *t) { long n; if (c != CLOCK_REALTIME_COARSE) return (int)syscall(SYS_clock_gettime, c, t);
+	syscall(SYS_clock_gettime, CLOCK_REALTIME, t); n = (t->tv_sec * 1000000000 + t->tv_nsec) / 4000000 * 4000000 - 20000000; t->tv_sec = n / 1000000000; t->tv_nsec = n % 1000000000; return 0; }
+C
+clang -O2 -shared -fPIC -o late.so late.c
+own=$(< inc/own.h); is "... also if its time is exact" "$(export LD_PRELOAD=$W/late.so; for _ in {1..5}; do index r.cpp; echo "$(BEFORE='stat inc/own.h > /dev/null; echo "$own" > inc/own.h' h) $(wc -l < "$LOG.all")"; done | sort | uniq -c | xargs)" "5 0 1 same index 1"
 index r.cpp; mkfifo pipe; cat pipe > got & more="-MF pipe" out=$(more="-MF pipe"; timeout 10 bash -c "HEMOD_DIR=d $H $I $more -c r.cpp -o r.o"; echo "$? $(uses)"); wait $!; is "a list that goes to a pipe: no PCH, and it doesn't hang" "$out $(grep -c 'r.cpp' got) $(ls d | grep -c 'index\|changed')" "0 0 1 1"
 for f in - /dev/null; do index r.cpp; more="-MF $f"; is "... to $f: no PCH" "$(h > out; tail -1 out) $(grep -c '^r.o:' out)" "0 0 same index $([[ $f == - ]] && echo 1 || echo 0)"; done; more=
 sum=; k=$K0

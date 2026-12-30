@@ -223,19 +223,29 @@ static bool read_the_same(const struct entry *e, const struct hemod_key *k, cons
 	return same;
 }
 
-/* The time that the kernel gives to a file that changes now. It only moves on every few
- * milliseconds, so this waits until it is later than for any file that was finished
- * before. Otherwise a header made just before the compile would look as if it had
- * changed during it. */
+static bool later(struct timespec a, struct timespec b)
+{
+	return a.tv_sec != b.tv_sec ? a.tv_sec > b.tv_sec : a.tv_nsec > b.tv_nsec;
+}
+
+/* The earliest time that the kernel gives to a file that changes from now on, later than
+ * that of any file that was finished before. Otherwise a header made just before the
+ * compile would look as if it had changed during it. Most files get the time of a clock
+ * that only moves on every few milliseconds, and is always a little behind. But since
+ * Linux 6.13, one that somebody looked at since its last change gets the exact time. So
+ * this waits until the slow clock has passed what the exact one shows at first. */
 static struct timespec next_tick(void)
 {
-	struct timespec first, now;
-	clock_gettime(CLOCK_REALTIME_COARSE, &first);
-	do {
-		nanosleep(&(struct timespec){ .tv_nsec = 100000 }, NULL);
+	struct timespec first, now, exact;
+
+	clock_gettime(CLOCK_REALTIME, &first);
+	for (;; nanosleep(&(struct timespec){ .tv_nsec = 100000 }, NULL)) {
 		clock_gettime(CLOCK_REALTIME_COARSE, &now);
-	} while (now.tv_sec == first.tv_sec && now.tv_nsec == first.tv_nsec);
-	return now;
+		clock_gettime(CLOCK_REALTIME, &exact);
+		/* If somebody sets the clock back, don't wait until it gets there again. */
+		if (later(now, first) || later(first, exact))
+			return now;
+	}
 }
 
 /* Runs the compile with the PCH. Returns only if it has to be done again without it. */

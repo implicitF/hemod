@@ -4,7 +4,7 @@
 **Target Platform:** Gentoo Linux (Portage `src_compile` lifecycle)  
 **Target Hardware:** computers with 4 to 8 threads, such as ThinkPad T440p and T480 laptops, and small virtual machines  
 **Workflow:** Prototype the planner in **Blood** -> measure real packages -> measure on target hardware -> port to **Rust**  
-**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Milestone 4, many packages, is done: `hemod` pays off most with few jobs, and in packages where many files share headers. Milestone 5 has begun: benchmarks on a ThinkPad T480 and with 2 and 4 cores are done, and four gaps in the records are closed. Next is the port to Rust. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
+**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Milestone 4, many packages, is done: `hemod` pays off most with few jobs, and in packages where many files share headers. Milestone 5 is under way: benchmarks on a ThinkPad T480 and with 2 and 4 cores are done, four gaps in the records are closed, and the planner and the wrapper are ported to Rust. Next is using `hemod` on a real system. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
 
 ---
 
@@ -34,15 +34,14 @@ The laptop gains more than the 9950X3D with the same number of cores, in each of
 
 | Part | Needs |
 |---|---|
-| The planner, as Blood 0.0.26 builds it | Linux on x86-64 with an **Intel Haswell or AMD Zen processor or newer that has AVX2**, and glibc 2.27 or newer. Those are Blood's own requirements. Its programs use AVX2, and stop with an illegal instruction without it. |
-| Building it | Blood 0.0.26, which needs the same and Clang 16 or newer |
-| The wrapper and `hemod-key` | Plain C, any x86-64 processor |
+| The planner, the wrapper and `hemod-key` | Linux with glibc, on any x86-64 processor |
+| Building them | Rust 1.90 or newer. Nothing is downloaded. |
 | The precompiled headers | Clang 23, the only version that the safety rules were tested with |
 
-* **The laptops are just above that line:** the T440p has a Haswell processor and the T480 a newer one. Below it are Ivy Bridge and older, Pentium, Celeron and Atom processors without AVX2, some of them much newer than Haswell, and virtual machines whose processor model hides AVX2, as QEMU's default does.
-* **On an older processor** the planner can't run, so the package builds with Clang alone.
-* **A way around it, for now:** Blood can build for older processors with `BLOOD_CPU=generic`. A planner built that way ran on emulated Ivy Bridge, Nehalem and Core 2 processors and made the same index for `kwidgetsaddons`. It has to be built on a newer computer, because Blood itself needs one. `hemod` doesn't offer this yet.
-* **The Rust port removes the limit** (Milestone 5). Rust builds for every x86-64 processor by default and runs on them, too.
+* **Older processors work now.** The first planner, in Blood, needed AVX2, so an Intel Haswell or AMD Zen processor or newer. Built with the official Rust 1.99.1, `hemod-key` gives the same keys on emulated Core 2, Nehalem and Ivy Bridge processors, and `hemod-plan` starts there. A whole build on one of them wasn't tested.
+* **Build it on the computer that uses it,** or with a Rust that is made for all processors. With `-C target-cpu=native` in `RUSTFLAGS`, as on many Gentoo systems, Rust's own library only fits the processor it was built on, and so does everything built with it.
+* **Rust 1.90** is the oldest version in Gentoo's tree. With it, the build works and the planner's own tests pass. Everything else was tested with 1.99.1.
+* **Only 64 bit Linux:** the build stops on anything else. It should work on ARM (aarch64), but nobody has tried.
 
 ### Decision: No Daemon
 The first version of this plan had a background daemon that counted includes as compiles arrived. It was dropped on 2026-12-29 ([#9](https://github.com/implicitF/hemod/issues/9)): with 32 jobs, many compiles start before a daemon has learned anything, and it would add sockets, lifecycle handling and eviction. Milestone 0 got its whole gain without one.
@@ -62,15 +61,27 @@ hemod/
 │   ├── m0/                 # Milestone 0: benchmark script and raw results
 │   ├── m2/                 # Milestone 2: src_compile with and without hemod
 │   ├── m4/                 # Milestone 4: survey, comparison and benchmark of many packages, with results
-│   └── m5/                 # Milestone 5: limits to fewer cores and less memory, the planner alone, with results
-├── shim-c/                 # Milestone 1: hemocc and hemocc++, one small C program
+│   └── m5/                 # Milestone 5: limits to fewer cores and less memory, the planner alone, both planners compared, with results
+├── rust/                   # Milestone 5: everything that gets installed, without dependencies
+│   ├── Makefile
+│   ├── Cargo.toml
+│   └── src/
+│       ├── bin/
+│       │   ├── hemocc.rs   # The wrapper: hemocc and hemocc++ are one program
+│       │   ├── hemod-key.rs # Gives the planner access to key.rs and reads.rs
+│       │   └── hemod-plan.rs # The planner's options
+│       ├── key.rs          # Which compiles may use a PCH, and which may share one
+│       ├── reads.rs        # One checksum of everything that a compile read
+│       ├── sha256.rs, sys.rs # What Rust's own library doesn't have
+│       └── planner/        # The planner, with the same parts as planner-blood
+├── shim-c/                 # Milestone 1: the first wrapper, in C. Only for comparison
 │   ├── Makefile
 │   └── src/
 │       ├── main.c          # The wrapper
 │       ├── key.c           # Which compiles may use a PCH, and which may share one
 │       ├── reads.c         # One checksum of everything that a compile read
 │       └── hemod-key.c     # Gives the planner access to key.c and reads.c
-├── planner-blood/          # Milestone 2: hemod-plan prototype
+├── planner-blood/          # Milestone 2: the first planner, in Blood. Only for comparison
 │   ├── package.blood
 │   └── src/
 │       ├── graph.blood     # Reads the list of compiles, groups them by flags
@@ -81,7 +92,6 @@ hemod/
 │       ├── record.blood    # Milestone 3: writes a record's lock, and compares a plan with it
 │       ├── run.blood       # Runs other programs. The tests replace it
 │       └── main.blood      # Puts it together
-├── planner-rust/           # Milestone 5
 ├── tests/                  # Wrapper, planner, hooks, whole-package comparison, a Gentoo VM, and a slower computer as another VM
 ├── verified/               # One record per compared package version: the result, and its lock
 └── portage/
@@ -130,7 +140,7 @@ If any of this fails, there is no index and the package builds normally. If the 
 * **Hit:** run the real compiler with `-include-pch <path>` added. If that fails, run it once more without the PCH, because a problem with a PCH is a hard error in Clang ([#4](https://github.com/implicitF/hemod/issues/4)). The first run's errors aren't shown, because the second run prints them too if they have another cause. It isn't repeated if Clang was killed by a signal. Failed hits are noted with their first error, and the build ends with a warning that points to `${T}/hemod-failed.log`.
 * **Only with a normal list:** if `-MF` names a pipe, `-` or `/dev/null`, the compile gets no PCH, because `hemocc++` couldn't read the list again.
 * **After a hit,** it checks that the compile read the same files as when the package was compared. It takes the list that Clang wrote for Ninja (`-MF`), leaves out the files in the PCH, and compares one checksum with the index. That checksum covers the path of every file, and the contents of those in the work directory. The planner has already checked the contents of the others. If it differs, `hemocc++` compiles again without the PCH and removes the index, so that no later compile starts with one: the rest of the package probably has the same difference, and would only be compiled twice. Compiles that had already finished with a PCH were checked themselves, so they can stay. The build log says which file was new or different.
-* **If a file in the work directory changed while the compile ran,** nobody can say which version it read. So that one is compiled again without the PCH too, but the index stays. A file's change time tells. The kernel's clock for that only moves on every few milliseconds, so `hemocc++` waits for its next step before it starts Clang.
+* **If a file in the work directory changed while the compile ran,** nobody can say which version it read. So that one is compiled again without the PCH too, but the index stays. A file's change time tells. The kernel's clock for that only moves on every few milliseconds, so `hemocc++` first waits until it is past the exact time, and only then starts Clang. Waiting for its next step isn't enough: since Linux 6.13, some files get the exact time, and that clock is behind ([#43](https://github.com/implicitF/hemod/issues/43)).
 
 `hemocc` always passes C compiles through. It exists so that C and C++ use the same compiler family (see "Which Packages").
 
@@ -194,7 +204,7 @@ A comparison only says something about the exact input it was made with. In test
 * **Headers that a build step makes without telling Ninja** ([#38](https://github.com/implicitF/hemod/issues/38)).
 * **`-MMD`** ([#37](https://github.com/implicitF/hemod/issues/37)) leaves system headers out of the list of what a compile read. CMake and Meson use `-MD`. Compiles with `-MMD`, or without a list, get no PCH.
 
-The check needs no more runs of Clang, because Clang writes that list for Ninja anyway. It took 0.1 to 1.3 ms per compile on the 9950X3D, depending on how many files the compile reads and how large the project's own are. Waiting for the clock adds up to one of its steps, which is 3.3 ms on a kernel with 300 Hz. In seven KDE packages, all 326 compiles with a PCH read the same files as without one, apart from those in the PCH.
+The check needs no more runs of Clang, because Clang writes that list for Ninja anyway. It took 0.1 to 1.3 ms per compile on the 9950X3D, depending on how many files the compile reads and how large the project's own are. Waiting for the clock adds up to two of its steps, 3.5 to 6 ms on average on a kernel with 300 Hz. In seven KDE packages, all 326 compiles with a PCH read the same files as without one, apart from those in the PCH.
 
 **`distcc` and `icecream`** could run a compile with a PCH on another computer, which doesn't have it ([#39](https://github.com/implicitF/hemod/issues/39)). So a package gets no PCH if one of them is in `FEATURES` or in front of the compiler in `PATH`, and the build log says so. That was only tested with programs of the same names, because neither is installed here. `CCACHE_PREFIX` is empty for compiles with a PCH, because ccache runs that program even when it is disabled.
 
@@ -508,10 +518,35 @@ Seconds of the planner and of Clang are processor time. Next to the build, the p
   1. **Done:** measure on a T480 and with 2 and 4 cores, the planner and Clang apart, and the limit of one PCH per job.
   2. **Done as a design, tried with two packages:** records that a fast computer makes for a slow one (see "Records from Another Computer" in section 3).
   3. **Done:** close the gaps in the records ([#35](https://github.com/implicitF/hemod/issues/35) to [#39](https://github.com/implicitF/hemod/issues/39)). Records and the index have a new format for that, which the port should keep.
-  4. Port `hemod-plan` to Rust with the same formats, so the wrapper doesn't change. It also makes the planner run, and build, on x86-64 processors older than Haswell (see "What It Needs to Run" in section 1).
-  5. Run both planners on every Milestone 4 package and compare their indexes.
+  4. **Done:** port `hemod-plan`, and the wrapper and `hemod-key` with it, to Rust with the same formats. They also run on x86-64 processors older than Haswell (see "What It Needs to Run" in section 1).
+  5. **Done:** run both planners on every Milestone 4 package and compare their indexes.
   6. Use `hemod` on a real system for a while, and measure an older laptop, such as a T440p.
-* **Exit Criteria:** results from target hardware, both planners give the same index, the Rust one needs less time and memory for large packages, and full KDE and LLVM updates complete with it.
+* **Exit Criteria:** results from target hardware (met), both planners give the same index (met), the Rust one needs less time and memory for large packages (met for `digikam`; `plasma-workspace` needs less memory and as much time), and full KDE and LLVM updates complete with it (open, part of task 6).
+
+#### The Rust Port
+Everything that gets installed is now in Rust, in `rust/`, without dependencies (2026-12-30). Options, messages, records and the index stayed the same, so records from before still fit. The first versions in C and Blood are only there to compare with.
+
+**The same results:**
+* **All tests pass with it,** the same ones as with the first versions: the wrapper (187 checks), the planner on small projects (132), the hooks (140, and 29 as root), the comparison (37, and 25 for changed calls), the allowlist (21), the Gentoo VM (36) and the slower virtual computer with records made here (14). The planner has 67 tests of its own.
+* **Real packages:** `bench/m5/parity.sh` configured all 272 packages from Milestone 4 and let both planners make a plan for each. In 269 of them, everything was the same: 45,863 compiles, of which 5,217 get one of 306 PCHs, the umbrella headers, the lists of what is in each PCH, the record and the index. For the 135 packages with a PCH, each planner also accepted the other's record, and then made the same index. The other three couldn't be compared: `clang` 23.1.6-r1 doesn't configure here, and `numpy` and `cmake` have no Ninja files after `src_configure`. Nothing was built, so what each compile reads was made up for these records.
+* **Random input:** `tests/parity.py` gives both wrappers the same commands, environments, lists and damaged data, 1,196 comparisons in each run. The parts of the planner that read files were compared too, with 52,173 real headers and over a million made-up or damaged inputs, such as sources, commands, records and Clang's output. That took a changed copy of the Blood planner, which isn't in the repository.
+
+**The differences that are left,** apart from the text of `--help`, only show with damaged input: where the Blood planner crashes on a broken record, the Rust one says so, `hemod-key` prints nothing instead of the answers before the damage, and messages show a replacement character for bytes that aren't text.
+
+**What the planner itself needs,** without Clang, limited to 4 cores with 8 threads as above:
+
+| Package | Planner in Blood | Planner in Rust | Whole run with Clang, Blood and Rust |
+|---|---|---|---|
+| `kwidgetsaddons`, 92 compiles | 0.04 s, 8 MB | 0.13 s, 13 MB | 1.7 s, 1.8 s |
+| `baloo`, 146 compiles | 0.24 s, 13 MB | 0.27 s, 15 MB | 2.8 s, 2.7 s |
+| `plasma-workspace`, 1,190 compiles | 0.50 s, 136 MB | 0.49 s, 38 MB | 4.0 s, 3.9 s |
+| `digikam`, 2,361 compiles | 2.60 s, 409 MB | 1.88 s, 200 MB | 7.3 s, 6.3 s |
+
+Seconds of the planner are processor time, and all are medians of three runs without a record. In small packages the Rust planner needs a little more, because it reads the sources with several threads. The whole run doesn't take noticeably longer.
+
+The first Rust version needed about twice as long as Blood's for `digikam`, because that package has hundreds of include directories, and the planner made a path for each of them for every include. It now remembers which directory has which name. Equal arguments of all compiles are kept only once, which halves the memory.
+
+**The wrapper** needs about 0.03 ms more for each compile than in C, probably because Rust's programs load one more library when they start.
 
 ---
 

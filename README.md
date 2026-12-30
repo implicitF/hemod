@@ -15,7 +15,7 @@ Many C++ packages re-read the same Qt and standard library headers in every file
 - **Done:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones. They are off by default, and only packages in an [allowlist](portage/hemod.allow) get them.
 - **Done:** Milestone 3, strict records. If anything has changed since a package was compared, it builds without precompiled headers.
 - **Done:** Milestone 4, 271 packages looked at, 135 compared, 52 timed, and tests in a virtual machine.
-- **In progress:** Milestone 5. Benchmarks on a laptop and with 2 and 4 cores are done. Four gaps in the records are closed. Next is a port of the planner to Rust.
+- **In progress:** Milestone 5. Benchmarks on a laptop and with 2 and 4 cores are done, and four gaps in the records are closed. The planner and the wrapper are now in Rust, and [give the same results](docs/PLAN.md#the-rust-port) as the earlier versions. Next is using it on a real system for a while.
 
 ## Results so far
 
@@ -67,8 +67,9 @@ The records here only fit the machine they were made on. Even a system with the 
 
 So far `hemod` has only been installed in a virtual Gentoo system, where `tests/vm.sh` does the same steps as below. It needs:
 
-- Gentoo on x86-64 with glibc 2.27 or newer, and an **Intel Haswell, AMD Zen or newer processor that has AVX2**. Many Pentium, Celeron and Atom processors don't have it, even newer ones, and some virtual machines hide it. `grep -c avx2 /proc/cpuinfo` shows 0 then. These are the requirements of Blood, the language of today's planner. The planned port to Rust will also run on older x86-64 processors.
-- [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26. It needs Clang 16 or newer, but `hemod` itself has only been tested with Clang 23.
+- Gentoo with glibc, on any x86-64 processor.
+- Rust, to build it. The oldest version in Gentoo's tree, 1.90, is enough. It downloads nothing else.
+- Clang 23, the only version that it has been tested with.
 - Ninja.
 
 1. As your normal user, compare the package. This builds it twice in a scratch directory and installs nothing. Its build dependencies have to be installed and its source downloaded.
@@ -102,7 +103,7 @@ Gentoo also turns precompiled headers off on purpose in its build scripts. Pleas
 
 ## Run the tests
 
-They need Gentoo, Clang, Ninja, a C compiler and [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26, run as a normal user, and don't touch `/etc/portage`. All but `vm.sh`, `target.sh` and `compare-package.sh` take less than a minute each.
+They need Gentoo, Clang, Ninja and Rust, run as a normal user, and don't touch `/etc/portage`. All but `vm.sh`, `target.sh` and `compare-package.sh` take less than a minute each.
 
 ```sh
 tests/shim.sh           # the wrapper and the key
@@ -114,8 +115,17 @@ tests/compare.sh        # compare-package.sh notices faults
 tests/allowlist.sh      # every package in the allowlist has a record that passed
 tests/vm.sh DIR         # hemod installed and used in a virtual Gentoo system, see tests/vm/build.sh
 tests/target.sh DIR     # records made here, used on a virtual slower computer, see tests/target/build.sh
-make -C planner-blood check   # the planner's own tests
+make -C rust check      # the planner's own tests
 tests/compare-package.sh FILE.ebuild   # a whole package, with and without hemod
+```
+
+The first versions, a wrapper in C (`shim-c`) and a planner in Blood (`planner-blood`), are still here to compare with. That needs [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26 and a processor with AVX2:
+
+```sh
+make -C shim-c && make -C planner-blood
+tests/parity.py                          # both wrappers with the same random commands, lists and environments
+bench/m5/parity.sh OUT FILE.ebuild...    # both planners with real packages, which are only configured
+HEMOD_SHIM=c HEMOD_PLANNER=blood tests/plan.sh   # one of the tests above with the first versions
 ```
 
 ## Repeat the benchmarks

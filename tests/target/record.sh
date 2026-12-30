@@ -20,7 +20,7 @@ tmp=$(mktemp -d "${TMPDIR:-/var/tmp}/hemod-record.XXXXXX") || exit 1; trap 'chmo
 in_copy() { bwrap --unshare-all --die-with-parent --uid 250 --gid 250 --clearenv --setenv HOME /tmp --setenv LC_ALL C.UTF-8 --ro-bind "$R" / --dev /dev --proc /proc \
 	--bind "$tmp" /tmp --tmpfs /var/tmp --tmpfs /dev/shm --ro-bind "$HERE" /tmp/hemod --ro-bind "$dist" /var/cache/distfiles --bind "$OUT" /tmp/records "$@"; }
 if in_copy bash -c '. /etc/profile; portageq envvar CFLAGS CXXFLAGS' | grep -E -- '-m(arch|tune)=native'; then echo "record.sh: this system uses -march=native, so it would be another processor here"; exit 1; fi
-commit=$(git -C "$HERE" describe --always --abbrev=12)$(git -C "$HERE/../.." diff --quiet HEAD -- . ':!verified' || echo -dirty) failed=0
+commit=$(git -C "$HERE" describe --always --abbrev=12)$(git -C "$HERE" diff --quiet HEAD -- . ':!verified' || echo -dirty) failed=0
 for p; do
 	in_copy --setenv VERIFIED /tmp/records --setenv HEMOD_COMMIT "$commit" bash -c '. /etc/profile; p=$1; c=${p%/*} pf=${p#*/}; n=$(qatom -F "%{PN}" "$p")
 		/tmp/hemod/tests/compare-package.sh --record "$(portageq get_repo_path / gentoo)/$c/$n/$pf.ebuild"' - "$p" || failed=1

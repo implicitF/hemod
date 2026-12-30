@@ -1,7 +1,10 @@
 # Shared by the test scripts.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-BIN=$ROOT/shim-c/build
-PLAN=$ROOT/planner-blood/build/hemod-plan
+# The programs to test. HEMOD_SHIM=c and HEMOD_PLANNER=blood take the earlier versions, one
+# or both, to compare them with the ones in Rust.
+case ${HEMOD_SHIM:-rust} in rust) BIN=$ROOT/rust/build ;; c) BIN=$ROOT/shim-c/build ;; *) echo "HEMOD_SHIM is rust or c"; exit 1 ;; esac
+case ${HEMOD_PLANNER:-rust} in rust) PLAN=$ROOT/rust/build/hemod-plan ;; blood) PLAN=$ROOT/planner-blood/build/hemod-plan ;; *) echo "HEMOD_PLANNER is rust or blood"; exit 1 ;; esac
+build_hemod() { make -s -C "${BIN%/build}" && make -s -C "${PLAN%/build/*}"; }
 passed=0 failed=0
 ok() { passed=$((passed + 1)); printf '  ok    %s\n' "$1"; }
 bad() { failed=$((failed + 1)); printf '  FAIL  %s\n' "$1"; [[ -z ${2-} ]] || printf '        %s\n' "$2"; }

@@ -9,7 +9,7 @@
 # OUT/plans. The planner's times are only rough, because several packages run at once.
 if [[ $1 != --one ]]; then
 	out=$1; shift; mkdir -p "$out/plans" "$out/logs"
-	make -s -C "$(dirname "$0")/../../shim-c" && make -s -C "$(dirname "$0")/../../planner-blood" || exit 1
+	(. "$(dirname "$0")/../../tests/lib.sh"; build_hemod) || exit 1
 	[[ -e $out/survey.tsv ]] || printf 'package\tresult\tcompiles\tgroups\tgroups of 4+\tcompiles in them\tno key\tplanned\tPCHs\tMB\tms\n' > "$out/survey.tsv"
 	printf '%s\0' "$@" | xargs -0 -n1 -P"${ATONCE:-6}" "$0" --one "$out"
 	exit

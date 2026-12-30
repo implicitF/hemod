@@ -18,7 +18,7 @@
 [[ $1 == --record ]] && record=1 && shift
 E=$1 JOBS=${JOBS:-$(nproc)}
 [[ -f $E && $EUID != 0 ]] || { echo "usage (as a normal user): compare-package.sh [--record] FILE.ebuild"; exit 1; }
-make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
+build_hemod || exit 1
 W=$(mktemp -d /tmp/hemod-compare.XXXXXX) || exit 1
 trap 'rm -rf "$(readlink "$W/shm")" "$W"' EXIT
 package_config

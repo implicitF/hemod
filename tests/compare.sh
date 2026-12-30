@@ -3,7 +3,7 @@
 # only when it is built with hemod. Each has to be noticed. Takes about 20 seconds.
 . "$(dirname "$0")/lib.sh"
 [[ $EUID != 0 ]] || { echo "run this as a normal user"; exit 1; }
-make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
+build_hemod || exit 1
 W=$(mktemp -d /tmp/hemod-tests.XXXXXX) || exit 1; trap 'rm -rf "$W"' EXIT; O=$W/overlay
 mkdir -p "$O"/{metadata,profiles,test-hemod/cmp}
 printf 'masters = gentoo\nthin-manifests = true\n' > "$O/metadata/layout.conf"; echo hemodtest > "$O/profiles/repo_name"; echo test-hemod > "$O/profiles/categories"

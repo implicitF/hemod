@@ -9,7 +9,7 @@
 . "$(dirname "$0")/../../tests/lib.sh"
 E=$1 ROUNDS=${2:-5} JOBS=${JOBS:-32}
 [[ -f $E && $EUID != 0 ]] || { echo "usage (as a normal user): bench.sh FILE.ebuild [ROUNDS]"; exit 1; }
-make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
+build_hemod || exit 1
 W=$(mktemp -d /tmp/hemod-bench.XXXXXX) || exit 1
 trap 'rm -rf "$(readlink "$W/shm")" "$W"' EXIT
 package_config; mkdir "$W/tmp"

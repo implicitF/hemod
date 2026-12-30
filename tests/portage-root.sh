@@ -7,13 +7,13 @@
 if [[ $1 != --inside ]]; then
 	[[ $EUID != 0 ]] || { echo "run this as a normal user"; exit 1; }
 	grep -q "^$(id -un):" /etc/subuid || { echo "portage-root.sh: skipped, because /etc/subuid has no range for $(id -un)"; exit 0; }
-	make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
+	build_hemod || exit 1
 	exec timeout 110 unshare --map-root-user --map-auto -m -p -f --kill-child --mount-proc "$(readlink -f "$0")" --inside
 fi
 set -e
 for d in /var/tmp /dev/shm /var/cache/edb /var/log; do mount -t tmpfs -o mode=1777 tmpfs "$d"; done
-W=/var/tmp/w; mkdir -p "$W/hemod/shim-c"; cp -r "$ROOT/portage" "$W/hemod/"; cp -r "$BIN" "$W/hemod/shim-c/"; cp "$PLAN" "$W/hemod/" # the build user can't read a home directory
-ROOT=$W/hemod BIN=$W/hemod/shim-c/build PLAN=$W/hemod/hemod-plan
+W=/var/tmp/w; mkdir -p "$W/hemod"; cp -r "$ROOT/portage" "$W/hemod/"; cp -r "$BIN" "$W/hemod/bin"; cp "$PLAN" "$W/hemod/" # the build user can't read a home directory
+ROOT=$W/hemod BIN=$W/hemod/bin PLAN=$W/hemod/hemod-plan
 mount -t tmpfs -o mode=1777 tmpfs /tmp
 mount -t devpts -o newinstance,ptmxmode=0666,mode=620 devpts /dev/pts; mount --bind /dev/pts/ptmx /dev/ptmx
 cd /; scratch_portage; chmod -R a+rX "$W"
