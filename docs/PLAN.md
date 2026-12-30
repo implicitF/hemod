@@ -3,7 +3,7 @@
 **Project:** `hemod` (per-ebuild precompiled C++ headers for Gentoo: an upfront planner and a stateless compiler wrapper)  
 **Target Platform:** Gentoo Linux (Portage `src_compile` lifecycle)  
 **Workflow:** Prototype the planner in **Blood** -> measure real packages -> port to **Rust** if needed  
-**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Precompiled headers are off unless a package's exact version is in an allowlist.
+**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
 
 ---
 
@@ -21,7 +21,7 @@
 ### Decision: No Daemon
 The first version of this plan had a background daemon that counted includes as compiles arrived. It was dropped on 2026-12-29 ([#9](https://github.com/implicitF/hemod/issues/9)): with 32 jobs, many compiles start before a daemon has learned anything, and it would add sockets, lifecycle handling and eviction. Milestone 0 got its whole gain without one.
 
-**Reconsider only if** the Milestone 3 benchmarks show:
+**Reconsider only if** the Milestone 4 benchmarks show:
 * important C++ packages with no build graph up front, or
 * so many flag groups that their PCHs don't fit in `/dev/shm`.
 
@@ -48,11 +48,12 @@ hemod/
 │       ├── project.blood   # Follows a package's own headers, applies the rules to each source
 │       ├── headers.blood   # Picks the system headers for each group
 │       ├── index.blood     # Writes the index, keeps to the memory limit
+│       ├── record.blood    # Milestone 3: writes a record's lock, and compares a plan with it
 │       ├── run.blood       # Runs other programs. The tests replace it
 │       └── main.blood      # Puts it together
-├── planner-rust/           # Milestone 4, only if needed
+├── planner-rust/           # Milestone 5, only if needed
 ├── tests/                  # Wrapper, planner, hooks, and whole-package comparison
-├── verified/               # One record per compared package version
+├── verified/               # One record per compared package version: the result, and its lock
 └── portage/
     ├── bashrc              # pre_src_compile / post_src_compile hooks and cleanup
     ├── hemod.allow         # The versions that may use precompiled headers
@@ -72,7 +73,7 @@ The umbrella headers must not be in `/dev/shm`. Clang names them in its dependen
 
 ### Step 1: Plan (`pre_src_compile`)
 The hook in `/etc/portage/bashrc` does the following:
-* It checks that the package's exact version is in the allowlist (see "Which Packages"). If not, it stops after the next step, and `hemocc++` only runs Clang.
+* It checks that the package's exact version is in the allowlist (see "Which Packages"). If not, it stops after the next step, and `hemocc++` only runs Clang. Without a record of the package, it does the same and warns.
 * It removes directories left by builds that are gone. This also happens before `pkg_setup`, which always runs as root and so can remove what a build of either user left. Every build holds a shared `flock` on its directory for the whole phase, and a directory is deleted only if that lock is free. The directory itself is locked, not a file in it: root does this check too, and opening something the build user put there could hang it. A directory can be deleted in the moment before its build locks it, so the build then makes a new one. Process IDs can't be used, because Portage gives each phase its own numbering.
 * It creates `/dev/shm/<ebuild-id>/`, takes the lock, makes the `${T}/hemod` link, and exports the link's path as `HEMOD_DIR`.
 * It starts `hemod-plan` for every directory with a `build.ninja`, and lets the build go on. The planner holds a lock on `/dev/shm/<ebuild-id>/planning` while it works, and `hemocc++` waits for that lock before it looks at the index. The kernel frees the lock however the planner ends, and `hemocc++` gives up after two minutes. So which compiles use a PCH never depends on timing.
@@ -83,10 +84,11 @@ The hook in `/etc/portage/bashrc` does the following:
 2. **Groups them** by the key in safety rule 1, which it gets from `hemod-key`.
 3. **Drops files that can't use a PCH** under the safety rules in section 5, such as generated files and files where macros could change what a shared header means.
 4. **Picks the headers** for each group of at least 4 files: the system and framework headers that at least 3 of them always include, directly or through the package's own headers, minus those ruled out in section 5. One run of Clang with `-H -fshow-skipped-includes` shows what they lead to.
-5. **Builds one umbrella PCH per group**, in parallel if there are several.
-6. **Writes the index**, `/dev/shm/<ebuild-id>/index`, last and in one step. It is a header line and then one `KEY<TAB>SOURCE` line for each compile, and read-only from then on. A group whose PCH failed to build isn't in it.
+5. **Compares everything with the package's record** (see "Records"). If anything is different, it stops here: no index, no PCH.
+6. **Builds one umbrella PCH per group**, in parallel if there are several. Clang lists the files it read for each, and those have to be exactly the recorded ones.
+7. **Writes the index**, `/dev/shm/<ebuild-id>/index`, last and in one step. It is a header line and then one `KEY<TAB>SOURCE` line for each compile, and read-only from then on. A group whose PCH failed to build isn't in it.
 
-If any of this fails, there is no index and the package builds normally. What the planner did, and why it left compiles out, is in `${T}/hemod-plan.log`. Its first line also appears in the build log.
+If any of this fails, there is no index and the package builds normally. If the record is stale, the build log says what changed and how to compare the package again. What the planner did, and why it left compiles out, is in `${T}/hemod-plan.log`. Its first line also appears in the build log.
 
 **Why next to the build and not before it:** building the PCH takes 1.3 of the planner's 1.5 seconds, on one core. A Qt package starts with two seconds of `moc` runs that leave most cores idle, so the planner costs almost nothing there. Finishing it first gave only 1.39x for `kwidgetsaddons` and 1.35x for `solid` ([#13](https://github.com/implicitF/hemod/issues/13)). It has two consequences:
 * The plan must not depend on which generated files exist yet. The planner asks Ninja what the build makes and never looks at those files.
@@ -98,6 +100,8 @@ If any of this fails, there is no index and the package builds normally. What th
 * **Hit:** run the real compiler with `-include-pch <path>` added. If that fails, run it once more without the PCH, because a problem with a PCH is a hard error in Clang ([#4](https://github.com/implicitF/hemod/issues/4)). The first run's errors aren't shown, because the second run prints them too if they have another cause. It isn't repeated if Clang was killed by a signal. Failed hits are noted with their first error, and the build ends with a warning that points to `${T}/hemod-failed.log`.
 
 `hemocc` always passes C compiles through. It exists so that C and C++ use the same compiler family (see "Which Packages").
+
+**ccache:** a compile that gets a PCH runs with `CCACHE_DISABLE=1` and without `CCACHE_NODISABLE`, which would win over it. All others use ccache as usual (see "Which Packages").
 
 ### Step 3: Clean Up (`post_src_compile`)
 The hook deletes `/dev/shm/<ebuild-id>/` and the link, and unsets `HEMOD_DIR`. The umbrella headers stay in `${T}` until Portage removes it.
@@ -115,9 +119,10 @@ Checked against Portage 3.0.83 ([#7](https://github.com/implicitF/hemod/issues/7
 * The real compiler's path has to be configured. `/usr/bin/clang++` doesn't exist on the test machine ([#8](https://github.com/implicitF/hemod/issues/8)).
 
 ### Which Packages
-**Precompiled headers are off by default.** A package only gets them if both of these name it:
+**Precompiled headers are off by default.** A package only gets them if all three of these have it:
 1. **`package.env`** sets `hemod.conf` for it, which makes it build with `hemocc` and `hemocc++`. On its own, that only means Clang.
 2. **The allowlist**, `/etc/portage/hemod.allow`, has its exact `category/package-version`. Nothing in that file is a pattern, so one line can't turn on a package nobody compared. Without the file, no package gets a PCH.
+3. **The records**, `/etc/portage/hemod.verified/CATEGORY/PACKAGE-VERSION.txt`, have one for it that still fits. There is no way to skip that check.
 
 `hemod`'s own list is `portage/hemod.allow`. A version may only be in it with a record in `verified/` that passed, which `tests/allowlist.sh` checks. `tests/compare-package.sh --record` writes that record:
 
@@ -127,15 +132,39 @@ Checked against Portage 3.0.83 ([#7](https://github.com/implicitF/hemod/issues/7
 | `objects`, `installed` | Every object, library and installed file of a build with and without `hemod`, with the same fixed build date. A difference in only the build ID is counted separately, because it is just a checksum of the rest. |
 | `calls` | For each compile that got a PCH, what every function calls and refers to with and without it, taken before Clang optimizes. This finds [#2](https://github.com/implicitF/hemod/issues/2) even where the optimizer hides it: if a source's own function loses to one from a PCH header and both do the same, the object stays the same. |
 | `exports` | The dynamic symbols of every program and library, and which of them a library it uses exports too. The loader would use only one of the two. |
-| the rest | What the result holds for: Clang version, flags, USE flags, and the headers in each PCH. |
+| `clang`, `cxxflags`, `use`, `commit` | How the package was built, for people to read. |
+| from `lock` to `end` | What the result holds for. The planner checks this part. See below. |
 
-The hook doesn't check yet that those still match ([#18](https://github.com/implicitF/hemod/issues/18)).
+### Records
+A comparison only says something about the exact input it was made with. In tests, a user's patch to one source and an updated system header outside the PCH each changed the program, with Clang, the flags and the PCH's headers all unchanged. So a record is a strict lockfile ([#18](https://github.com/implicitF/hemod/issues/18)) of everything that the compiles with a PCH read:
+
+| Line | What has to be the same |
+|---|---|
+| `compiler`, `program` | Clang's version, and the checksums of `clang`, `libclang-cpp` and `libLLVM`. The first alone wouldn't do: it is a small starter for the other two. |
+| `pch` | How many PCHs there are. One that turned out not to be usable is `unused`, with the reason, and isn't built again. |
+| `args` | For each PCH, the arguments that Clang gives itself when it compiles one of the sources, from `-###`. They include what Gentoo's files in `/etc/clang` add and what `-march=native` means on this processor. |
+| `header`, `file` | The PCH's headers, and every file that Clang read for it, with checksums. |
+| `source` | The sources that use it. |
+| `read` | Every other file those compiles read, from Ninja's dependency log of the compared build, with checksums. The planner goes by the object files there. CMake's own steps read the same sources, and two targets can compile one source with different headers. |
+
+* **All or nothing:** one difference, and the whole package builds with Clang alone. The build log says what changed, and that the package has to be compared again.
+* **Not a difference:** the work directory, in arguments and in the package's own files; the build date in `SOURCE_DATE_EPOCH`; colours and line widths of messages; the paths of outputs. PCHs that this machine leaves out because of `-j` or little memory aren't one either: each compile that still gets a PCH gets the one that was compared.
+* **Files that the build itself makes** aren't in it, because they may not exist yet when the planner runs. They follow from files that are, from the package's other sources, and from the programs that make them.
+* **A record fits one kind of system.** An update of Clang, GCC, glibc, the kernel headers or Qt makes it stale, and so does another processor with `-march=native`. The ones in `verified/` are examples of what was compared for this project. `tests/compare-package.sh --record` makes one for yours.
+* **A record has to be usable:** `tests/compare-package.sh` configures the package once more, without its fixed build date, and only keeps the record if that build would accept it. A package that writes the time into a header can't have one.
+* **Cost:** about 700 files for a Qt package take about 10 ms to check, and Clang's own files 0.1 s, next to the search for headers.
+
+**Known gaps:**
+* **A new header can hide an old one.** If an update adds a header with the same name to a directory that Clang searches earlier, the compile reads that one, while the planner still finds the old file unchanged. For headers in a PCH it does notice, because Clang lists what it read. `__has_include` of a file that didn't exist is the same case. Checking this would mean searching for every include of every source again.
+* **`.ui` files** aren't in the record, because no compile reads them, only the `ui_*.h` made from them.
+
+### Settings
 
 
 * **Clang for both languages:** enabling it switches the package from GCC to Clang, for C as well as C++. `hemod.conf` sets `CC="hemocc"` and `CXX="hemocc++"` together, because Gentoo's build scripts look only at `CC` to decide which compiler is in use ([#17](https://github.com/implicitF/hemod/issues/17)).
 * **CMake's module scanning** adds an `@file` to every compile of some C++20 projects, and then nothing gets a PCH. `MYCMAKEARGS="-DCMAKE_CXX_SCAN_FOR_MODULES=OFF"` in the package's settings turns it off. With it, `poppler`'s 207 objects stayed the same, but only 7 of them passed the other rules ([#20](https://github.com/implicitF/hemod/issues/20)).
-* **Exact versions only:** enable `=category/package-version`, not the package in general. An update can change which headers are picked, and with them the result ([#18](https://github.com/implicitF/hemod/issues/18)).
-* **ccache:** by default it refuses to cache compiles that use a PCH, so rebuilds that were instant would become full compiles. In a small test it worked again with the stable `${T}/hemod` path, a PCH built with `-Xclang -fno-pch-timestamp`, and `CCACHE_SLOPPINESS=pch_defines,time_macros` ([#19](https://github.com/implicitF/hemod/issues/19)). It has to sit behind the wrapper, as Portage sets it up. Called as `ccache hemocc++`, it identifies the compiler by the wrapper's file and returned objects from the previous Clang after a version change.
+* **Exact versions only:** enable `=category/package-version`, not the package in general. A new version needs a new comparison.
+* **ccache** never sees compiles that use a PCH ([#19](https://github.com/implicitF/hemod/issues/19)). It could only cache them if it were told to ignore differences that matter here. So if you often build the same version again with ccache, Clang alone can be faster than `hemod`. ccache has to sit behind the wrapper, as Portage sets it up. Called as `ccache hemocc++`, it identifies the compiler by the wrapper's file and returned objects from the previous Clang after a version change.
 
 **Gentoo turns PCH off on purpose** in its `cmake`, `ecm` and `meson` eclasses. The `meson` one cites "consistent bugginess" in GCC's PCH support. `hemod` uses Clang's, but this is still a choice against the distribution's default, and problems in packages built this way shouldn't be reported to Gentoo ([#14](https://github.com/implicitF/hemod/issues/14)).
 
@@ -184,7 +213,7 @@ What it changed in this plan:
 
 To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next to it. The script got safety fixes after those results were recorded; one more round with the current version gave the same picture (1.72x and 2.16x with Ninja).
 
-**Go for Milestone 1.** Even with the PCH finished before the compile starts, which is how the new design works, and with today's safety rules, the gain is about 1.6x, above the 1.5x target. Building it alongside the compile would bring that to about 2x ([#13](https://github.com/implicitF/hemod/issues/13)). This is one package that suits the idea well, so Milestone 3 has to show it holds for others.
+**Go for Milestone 1.** Even with the PCH finished before the compile starts, which is how the new design works, and with today's safety rules, the gain is about 1.6x, above the 1.5x target. Building it alongside the compile would bring that to about 2x ([#13](https://github.com/implicitF/hemod/issues/13)). This is one package that suits the idea well, so Milestone 4 has to show it holds for others.
 
 ---
 
@@ -200,7 +229,7 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 * **Exit Criteria:** both packages build with output identical to a build without the wrapper, each call costs less than 1 ms extra, and nothing stays in `/dev/shm` after a normal, failed or killed build once the next build has started.
 * **Result:** all met, with each call costing about 0.13 ms. `kwidgetsaddons` 6.32.0 (92 objects, 278 installed files) and `cmake` 4.3.6 (503 objects, 4057 installed files) came out byte-identical. Tests: `tests/shim.sh` for the wrapper and the key, `tests/portage.sh` and `tests/portage-root.sh` for the hooks, and `tests/compare-package.sh` for whole packages.
 * **How root was tested:** `emerge` ran as root with `userpriv` and Portage's sandboxes on, but only inside a private user namespace with no rights on the real system. That covers failed builds, Ctrl-C, and `emerge` and all its processes killed at once.
-* **Not tested yet:** a real installed system, a full `/dev/shm`, and other versions of Portage or Clang. The first two are for the VM in Milestone 3.
+* **Not tested yet:** a real installed system, a full `/dev/shm`, and other versions of Portage or Clang. The first two are for the VM in Milestone 4.
 
 ---
 
@@ -213,7 +242,7 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
   3. **Select (`headers.blood`):** takes the system headers that at least 3 sources of a group always include, minus the ones the rules leave out. A group needs at least 3 sources.
   4. **Build and index (`main.blood`, `index.blood`):** writes the umbrella headers to `${T}`, builds the PCHs in `/dev/shm`, tests each with an almost empty source, and writes the index last.
   5. **Wrapper:** `hemocc++` waits for the planner, looks up its key and source in the index, adds the PCH, and repeats a failed compile without it.
-* **Changed on the way:** the planner runs *next to* the first build steps, which was planned as a decision for Milestone 3 ([#13](https://github.com/implicitF/hemod/issues/13)). Finished before the build, it reached 1.39x on `kwidgetsaddons`, below the 1.5x target.
+* **Changed on the way:** the planner runs *next to* the first build steps, which was planned as a decision for later ([#13](https://github.com/implicitF/hemod/issues/13)). Finished before the build, it reached 1.39x on `kwidgetsaddons`, below the 1.5x target.
 * **Exit Criteria:** all tests pass in `blood test`, `src_install` recompiles nothing, and `kwidgetsaddons` compiles at least 1.5x faster with no differences in stripped objects.
 * **Result:** all met. Whole `src_compile` phase with everything `hemod` adds, median of 5 rounds with 32 jobs, one build at a time, Clang against Clang ([`bench/m2/bench.sh`](../bench/m2/bench.sh)):
 
@@ -247,29 +276,37 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 
 ---
 
-### Milestone 3: Many Packages
+### Milestone 3: Strict Records and ccache (done 2026-12-30)
+**Goal:** a package only gets precompiled headers while everything is as it was when they were compared, and ccache can't get in the way.
+
+* **What was built:**
+  1. **Records (`record.blood`):** the planner writes a lock from the compared build, and checks it before every other build. See "Records" in section 3 ([#18](https://github.com/implicitF/hemod/issues/18)).
+  2. **Hook:** a missing or stale record means Clang alone, with a warning. There is no setting to skip the check.
+  3. **ccache:** off for compiles with a PCH, unchanged for all others ([#19](https://github.com/implicitF/hemod/issues/19)).
+  4. **`tests/compare-package.sh`** writes the record before its second build, so every comparison also tests the check.
+* **Decided against:** more rules in the planner for functions that call something else because of a PCH, as in `taglib` ([#2](https://github.com/implicitF/hemod/issues/2)). They would be guesses. The comparison finds the real cases, and the record makes sure that its result still holds.
+* **Exit Criteria:** any drift ends in a normal build with the same objects as Clang alone, a record is accepted in another directory and with other jobs, all earlier tests pass, and the eight packages are compared again.
+
+---
+
+### Milestone 4: Many Packages
 **Goal:** find out where `hemod` helps, where it doesn't, and whether it ever changes a program.
 
 * **Tasks:**
   1. **Benchmarks on bare metal**, one build at a time, on the packages in [#10](https://github.com/implicitF/hemod/issues/10): many flag groups, heavy optimization, a small package, fewer jobs, and GCC without a PCH. Time the compile and install phases together.
   2. **Compare** every package with a build without a PCH, and record the result.
   3. **Tests in a Gentoo VM:** `hemod` installed and enabled the normal way, a full `/dev/shm`, killed builds and parallel builds.
-  4. **ccache:** make repeated builds hit the cache again ([#19](https://github.com/implicitF/hemod/issues/19)). A PCH differs in a few bytes each time it is built, so ccache has to compare something else, such as a checksum of the headers in it.
-  5. **Decide** whether either reason to reconsider a daemon applies.
-* **Settle first,** because the multilib runs showed that they matter:
-  * whether the hook compares a record's Clang version, flags and headers with the build at hand ([#18](https://github.com/implicitF/hemod/issues/18)),
-  * whether the planner can avoid what happened to `taglib`, or only the comparison finds it ([#2](https://github.com/implicitF/hemod/issues/2)),
-  * what ccache may reuse when a PCH differs in a few bytes each time ([#19](https://github.com/implicitF/hemod/issues/19)).
+  4. **Decide** whether either reason to reconsider a daemon applies.
 * **Exit Criteria:** a tested list of packages that build faster with no differences in stripped objects, and a list of packages to leave alone. `taglib` 2.3.2-r1 is the first on the second list.
 
 ---
 
-### Milestone 4: Rust Port, If Needed
-**Goal:** a planner for daily use, if Milestone 3 shows the Blood version isn't good enough for it. Blood's README calls the language early pre-alpha.
+### Milestone 5: Rust Port, If Needed
+**Goal:** a planner for daily use, if Milestone 4 shows the Blood version isn't good enough for it. Blood's README calls the language early pre-alpha.
 
 * **Tasks:**
   1. Port `hemod-plan` to Rust with the same index format, so the wrapper doesn't change.
-  2. Run both planners on every Milestone 3 package and compare their indexes.
+  2. Run both planners on every Milestone 4 package and compare their indexes.
 * **Exit Criteria:** both planners give the same index, and full KDE and LLVM updates complete with the Rust one.
 
 ---
@@ -291,7 +328,7 @@ Tested with Clang 23.1.6. Breaking rules 1 to 5 can change a program with no err
 6. **Build with `-c`.** Gentoo's Clang config always adds linker flags, and without `-c` Clang refuses to write the PCH.
 7. **Expect hard errors.** A missing or damaged PCH, or a flag mismatch that Clang does detect, fails the compile, so on a hit the wrapper waits for Clang and retries once without the PCH ([#4](https://github.com/implicitF/hemod/issues/4)).
 8. **No debug info.** With `-g`, a PCH gives the same code but less debug info, because Clang leaves out types that the source doesn't use. Skip groups with any `-g` option except `-g0`.
-9. **No build times.** Skip sources that use `__DATE__`, `__TIME__` or `__TIMESTAMP__`. ccache only caches compiles with a PCH if it is told to ignore those, and it would then return an object with an old time.
+9. **No build times.** Skip sources that use `__DATE__`, `__TIME__` or `__TIMESTAMP__`. This mattered when ccache could still cache compiles with a PCH, and would have returned an object with an old time. It stays because the object of such a source is different each time, so it can't be compared.
 10. **No assertions in libstdc++, no sanitizers.** With `_GLIBCXX_ASSERTIONS`, which hardened systems set and `-O0` turns on, messages contain function names. Clang writes those differently once `<chrono>` or most Qt headers were read, so the objects differ. `-fsanitize=` reorders its tables in a similar way.
 11. **Let Clang write the file.** In a writable directory it writes `NAME-XXXXXXXX.pch.tmp` and renames it, so a reader never sees half a file. A killed or out-of-space build leaves the `.tmp` behind, so clean up the whole directory.
 
