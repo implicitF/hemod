@@ -146,11 +146,12 @@ static bool is_accepted(const char *a)
 
 static void add(struct sha256 *s, const char *str) { sha256_add(s, str, strlen(str) + 1); }
 
-void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *out)
+void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *out, const char **flags)
 {
 	const char *slash = argc > 0 ? strrchr(argv[0], '/') : NULL, *v;
 	struct sha256 s;
 	bool compiles = false;
+	int n = 0;
 
 	*out = (struct hemod_key){ 0 };
 	if (argc < 1 || strcmp(slash ? slash + 1 : argv[0], "hemocc++") != 0) {
@@ -215,12 +216,16 @@ void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *
 			return;
 		}
 		add(&s, a);
+		if (flags)
+			flags[n++] = a;
 		if (is_in(WITH_VALUE, a)) {
 			if (++i >= argc) {
 				out->reason = "an option is missing its value";
 				return;
 			}
 			add(&s, argv[i]);
+			if (flags)
+				flags[n++] = argv[i];
 		}
 	}
 	if (!compiles || !out->source) {
@@ -228,4 +233,6 @@ void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *
 		return;
 	}
 	sha256_hex(&s, out->key);
+	if (flags)
+		flags[n] = NULL;
 }
