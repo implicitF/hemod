@@ -88,9 +88,7 @@ differs "include path" key hemocc++ -O2 -DA=1 -Iinc2 -c x.cpp
 differs "hardening macro" key hemocc++ -O2 -DA=1 -Iinc -D_GLIBCXX_ASSERTIONS -c x.cpp
 differs "split differently" key hemocc++ -O2 -D A=1 -Iinc -c x.cpp
 differs "working directory" "$BIN/hemod-key" -C / -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
-differs "CPATH" env CPATH=/x "$BIN/hemod-key" -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
 differs "CPATH set but empty" env CPATH= "$BIN/hemod-key" -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
-differs "CPLUS_INCLUDE_PATH" env CPLUS_INCLUDE_PATH=/x "$BIN/hemod-key" -- hemocc++ -O2 -DA=1 -Iinc -c x.cpp
 mkdir real && ln -s real link
 is "a link to the working directory gives the same key" "$("$BIN/hemod-key" -C link -- hemocc++ -c x.cpp)" "$("$BIN/hemod-key" -C real -- hemocc++ -c x.cpp)"
 for v in CLANG_NO_DEFAULT_CONFIG SOURCE_DATE_EPOCH HOME HEMOD_REAL_CXX; do
@@ -110,7 +108,7 @@ refused "an option is missing its value" hemocc++ -c x.cpp -D
 for o in -E -S -M -MM -x - -- -### -emit-llvm -emit-ast --preprocess --assemble --precompile --analyze -Wp,-E \
 	-include -includeconf.h --include=conf.h -imacros -Wp,-include,conf.h -Wp,-DA,-include,conf.h -Wp,-D -Wp,-DA,-U -Wp,-imacros,conf.h \
 	-include-pch -emit-pch -fpch-codegen -Xclang -Xclang=-include --config=p.cfg --config-user-dir=x --no-default-config -mcpu=help -mtune=help -frounding-math -ftrapping-math \
-	-fmodules -fmodule-file=x -fcxx-modules -fprebuilt-module-path=. -fsyntax-only -fplugin=x.so -fsanitize-ignorelist=x \
+	-fmodules -fmodule-file=x -fcxx-modules -fprebuilt-module-path=. -fsyntax-only -fplugin=x.so -fsanitize=undefined -fsanitize-ignorelist=x \
 	-fprofile-use=x -save-temps --save-temps -save-temps=obj -no-integrated-cpp -mllvm -ObjC++ -ox.o -MFx.d -B/x --made-up; do
 	is "refused: $o" "$(key hemocc++ -O2 "$o" -c x.cpp)" "-"$'\t'"has an option hemod doesn't know to be safe: $o"
 done
@@ -121,6 +119,7 @@ is "refused: a line break in the file name" "$(key hemocc++ -c $'x\n0000\ty.cpp'
 is "refused: a tab in the file name" "$(key hemocc++ -c $'x\ty.cpp')" "-"$'\t'"a tab or line break in the file name"
 is "a line break in an option still gives one line" "$(key hemocc++ $'-fbad\nKEY\tevil.cpp' -c t.cpp)" "-"$'\t'"has an option hemod doesn't know to be safe: -fbad?KEY?evil.cpp"
 is "refused: CCC_OVERRIDE_OPTIONS" "$(CCC_OVERRIDE_OPTIONS='+-DX' key hemocc++ -c x.cpp)" "-"$'\t'"CCC_OVERRIDE_OPTIONS is set"
+for v in CPATH CPLUS_INCLUDE_PATH; do is "refused: $v" "$(env "$v=/x" "$BIN/hemod-key" -- hemocc++ -c x.cpp)" "-"$'\t'"CPATH or CPLUS_INCLUDE_PATH is set"; done
 accepted() { local r; r=$(key "$@"); if [[ $r == ????????????????????????????????????????????????????????????????$'\t'* ]]; then ok "accepted: ${*:0:60}"; else bad "accepted: $*" "$r"; fi; }
 # The real flags of kde-frameworks/kwidgetsaddons on this kind of system.
 accepted hemocc++ -DKF6WidgetsAddons_EXPORTS -DQT_DEPRECATED_WARNINGS_SINCE=0x70000 -I/b/src -isystem /usr/include/qt6 -DQT_NO_DEBUG \
@@ -131,4 +130,54 @@ accepted hemocc++ -fno-rounding-math -mno-rtm -DMAIL=me@example.org -mfpmath=sse
 # Every listed option must be one Clang knows. A typo here would only cost speed, but should not go unnoticed.
 yes "options that take a value agree with Clang" test -z "$(touch value.cpp real.cpp; for o in -D -U -I -isystem -iquote -idirafter; do
 	clang++ -### -c "$o" value.cpp real.cpp 2>&1 | grep '"-main-file-name" "value.cpp"'; done)"
+
+echo "keys for the planner"
+is "--flags lists what the key covers, and nothing else" "$("$BIN/hemod-key" --flags -- hemocc++ -O2 -MD -MF x.d -I inc -DA='b c' -o x.o -c x.cpp | tr '\0' '|')" "-O2|-I|inc|-DA=b c|"
+"$BIN/hemod-key" --flags -- hemocc++ -O2 -E x.cpp >/dev/null 2>&1; is "--flags fails for a refused compile" $? 2
+record() { local d=$1; shift; printf '%s\0' "$d" $# "$@"; }
+one=$("$BIN/hemod-key" -C /tmp -- hemocc++ -O2 -c x.cpp)
+is "--batch gives the same keys, in order" "$({ record /tmp hemocc++ -O2 -c x.cpp; record /tmp hemocc++ -E x.cpp; record / hemocc++ -O2 -c x.cpp; } | "$BIN/hemod-key" --batch)" \
+	"$one"$'\n'"$("$BIN/hemod-key" -C /tmp -- hemocc++ -E x.cpp)"$'\n'"$("$BIN/hemod-key" -C / -- hemocc++ -O2 -c x.cpp)"
+is "--batch without input prints nothing" "$("$BIN/hemod-key" --batch < /dev/null)" ""
+no "--batch refuses half a record" bash -c 'printf "/tmp\0003\0hemocc++\0" | "$1" --batch 2>/dev/null' _ "$BIN/hemod-key"
+
+echo "using a PCH"
+cat > logs <<'C'
+#!/bin/bash
+[[ $* != *-include-pch* ]] || { echo pch >> "$LOG"; echo "$CCACHE_SLOPPINESS" >> "$LOG.slop"; [[ -z $KILLME ]] || kill -$KILLME $$; [[ -z $FAILPCH ]] || { echo "x.cpp:1:1: error: only with the PCH" >&2; exit 1; }; }
+exec clang++ "$@"
+C
+chmod +x logs; export LOG=$W/uses HEMOD_REAL_CXX=$W/logs CCACHE_DISABLE=1; H="$BIN/hemocc++ -O2"
+echo 'int use(const std::vector<int> &v) { return (int)v.size(); }' > needs.cpp # compiles only with the PCH
+echo '#include <vector>' > u.h; mkdir d; k=$("$BIN/hemod-key" -- $H -c a.cpp | cut -f1)
+$H -Xclang -fno-pch-timestamp -c -x c++-header u.h -o d/$k.pch
+index() { { echo hemod-index-1; printf "$k\t%s\n" "$@"; } > d/index; rm -f "$LOG"* d/failed; }
+uses() { cat "$LOG" 2>/dev/null | wc -l; }
+index a.cpp needs.cpp; $H -c a.cpp -o plain.o; HEMOD_DIR=d $H -c a.cpp -o a.o
+is "a listed compile uses the PCH, and gives the same object" "$(uses) $(cmp plain.o a.o && echo same)" "1 same"
+index a.cpp needs.cpp; HEMOD_DIR=d $H -c needs.cpp -o n.o; is "the PCH is really read" "$? $(uses)" "0 1"
+index a.cp aa.cpp; HEMOD_DIR=d $H -c a.cpp -o a.o; is "a source that isn't listed doesn't" "$(uses)" 0
+index a.cpp; cp a.cpp a.cp; HEMOD_DIR=d $H -c a.cp -o a.o; is "a source whose name is the start of a listed one doesn't" "$(uses)" 0
+index a.cpp; HEMOD_DIR=d $H -DX -c a.cpp -o a.o; is "other flags don't" "$(uses)" 0
+index a.cpp; HEMOD_DIR=d $H -E a.cpp > /dev/null; is "other modes don't" "$(uses)" 0
+index a.cpp; sed -i 1s/1/2/ d/index; HEMOD_DIR=d $H -c a.cpp -o a.o; is "an index of another version doesn't" "$(uses)" 0
+: > d/index; HEMOD_DIR=d $H -c a.cpp -o a.o; is "an empty index doesn't" "$(uses)" 0
+index a.cpp; HEMOD_DIR=d HEMOD_REAL_CC=$W/logs "$BIN/hemocc" -O2 -c a.cpp -o a.o; is "hemocc doesn't" "$(uses)" 0
+rm d/index; HEMOD_DIR=d $H -c a.cpp -o a.o; is "no index: works" "$? $(uses)" "0 0"
+index a.cpp; out=$(FAILPCH=1 HEMOD_DIR=d $H -c a.cpp -o a.o 2>&1); is "a compile that fails with the PCH runs again without it" "$? $(uses) [$out] $(cmp plain.o a.o && echo same)" "0 1 [] same"
+is "... and is noted" "$(cat d/failed)" "a.cpp"$'\t'"error: only with the PCH"
+index broken.cpp; echo 'int x = "";' > broken.cpp; out=$(HEMOD_DIR=d $H -c broken.cpp -o b.o 2>&1); is "a real error is shown once, with its exit status" "$? $(grep -c 'error: cannot init' <<<"$out")" "1 1"
+index a.cpp; printf '#include <vector>\n#warning look\nint w;\n' > warn.cpp; index warn.cpp; has "warnings are passed on" "$(HEMOD_DIR=d $H -c warn.cpp -o w.o 2>&1)" "warning: look"
+index a.cpp; rm -f a.o; ( KILLME=TERM HEMOD_DIR=d $H -c a.cpp -o a.o ) 2>/dev/null; is "a killed compile isn't repeated" "$? $(test -e a.o || echo none)" "143 none"
+index a.cpp; CCACHE_SLOPPINESS=locale HEMOD_DIR=d $H -c a.cpp -o a.o; is "ccache is told that PCHs are fine" "$(cat "$LOG.slop")" "locale,pch_defines,time_macros"
+index a.cpp; mkdir d/planning; exec {l}<d/planning/.; flock -x $l; ( exec {l}<&-; HEMOD_DIR=d $H -c a.cpp -o a.o; echo done > d/end ) & sleep 0.3
+is "waits while the planner holds its lock" "$(cat d/end 2>/dev/null)" ""; ( HEMOD_DIR=d timeout 5 $H -E a.cpp > /dev/null ); is "... but not for a compile that can't use a PCH" $? 0
+out=$(HEMOD_LONGEST_WAIT=1 HEMOD_DIR=d timeout 5 $H -c a.cpp -o a.o 2>&1); has "... but not for good, even if this compile holds the lock itself" "$? $out" "0 hemocc++: hemod-plan takes too long"
+index a.cpp; exec {l}<&-; wait; is "... and goes on when it ends" "$(cat d/end) $(uses)" "done 1"
+rm -r d/planning; mkfifo d/planning; ( HEMOD_DIR=d timeout 5 $H -c a.cpp -o a.o ); is "a pipe in place of the lock can't hang it" $? 0
+if [[ -e /usr/lib/ccache/bin/clang++ ]]; then
+	unset CCACHE_DISABLE; export CCACHE_DIR=$W/cc2; rm d/planning; for i in 1 2; do index a.cpp; rm -f a.o; HEMOD_REAL_CXX=/usr/lib/ccache/bin/clang++ $BIN/hemod-key -- $H -c a.cpp | cut -f1 > k2
+		cp d/$k.pch "d/$(cat k2).pch"; k=$(cat k2) index a.cpp; HEMOD_REAL_CXX=/usr/lib/ccache/bin/clang++ HEMOD_DIR=d $H -c a.cpp -o a.o; done
+	is "ccache gives the same object back for a compile with a PCH" "$(ccache --print-stats | awk '$1 ~ /^(direct|preprocessed)_cache_hit$/ { n += $2 } END { print n }') $(cmp plain.o a.o && echo same)" "1 same"
+fi
 finish

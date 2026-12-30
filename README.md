@@ -2,35 +2,43 @@
 
 Faster C++ package builds on Gentoo, using precompiled headers that live only as long as one ebuild's compile phase.
 
-Many C++ packages re-read the same Qt and standard library headers in every file. In the one package measured so far, that was most of the compile time. `hemod` aims to compile those headers once per package, keep the result in RAM (`/dev/shm`), hand it to every matching compile, and delete it when the phase ends.
+Many C++ packages re-read the same Qt and standard library headers in every file. `hemod` compiles those headers once per package, keeps the result in RAM (`/dev/shm`), hands it to every matching compile, and deletes it when the phase ends.
 
 ## Status
 
-**Not useful yet: the wrapper works, but it doesn't speed anything up.** The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
+**It works in tests, but isn't ready for a real system.** The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
 
 - **Done:** Milestone 0, a hand-made test to see whether the idea pays off.
-- **Done:** Milestone 1, a compiler wrapper that passes everything through unchanged, and the Portage hooks around it. `kwidgetsaddons` and `cmake` build byte-identical with it.
-- **Next:** Milestone 2, the planner that builds the precompiled headers.
+- **Done:** Milestone 1, the compiler wrapper and the Portage hooks.
+- **Done:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones. They are off by default, and only packages in an [allowlist](portage/hemod.allow) get them.
+- **Next:** Milestone 3, many more packages, and tests in a virtual machine.
 
-## How it will work
+## Results so far
 
-1. **Before the compile phase,** a planner reads the package's list of compiles, finds the headers its files share, and builds a precompiled header for each group of files with the same flags.
-2. **During it,** a small compiler wrapper looks up each file and adds the matching precompiled header. Anything else goes to the real compiler unchanged.
+The whole compile phase, including everything `hemod` adds, with Clang 23 and 32 jobs on a Ryzen 9 9950X3D:
+
+| Package | Clang | With `hemod` | Speedup |
+|---|---|---|---|
+| `kde-frameworks/kwidgetsaddons` 6.32.0 | 11.41 s | 6.88 s | 1.66x |
+| `kde-frameworks/solid` 6.32.0 | 13.25 s | 8.97 s | 1.48x |
+
+Eight packages that got precompiled headers were built with and without them. In seven, every object and installed file came out byte-identical. The eighth, `taglib`, shows why each package has to be checked: with the precompiled header, one of its functions calls a different operator.
+
+These two packages suit the idea well. Others gain less or nothing: `exiv2`, `glibmm` and `harfbuzz` got no precompiled header at all. GCC, Gentoo's default compiler, hasn't been measured, and `hemod` only works with Clang.
+
+## How it works
+
+1. **When the compile phase starts,** the planner `hemod-plan` reads the package's list of compiles from Ninja, finds the system headers its files share, and builds a precompiled header for each group of files with the same flags. That takes one to three seconds, next to the first build steps.
+2. **During it,** the compiler wrapper `hemocc++` looks up each file and adds the matching precompiled header. Anything else goes to the real compiler unchanged. If a compile fails with the header, it is repeated without it.
 3. **Afterwards,** everything is deleted. Nothing runs in the background.
 
-## First result
+## Which packages use it
 
-One package, `kde-frameworks/kwidgetsaddons` 6.32.0, with Clang 23 and 32 jobs on a Ryzen 9 9950X3D:
+None, until you say so. A package only gets precompiled headers if its exact version is in `/etc/portage/hemod.allow`, and `package.env` sets `hemod.conf` for it. [`portage/hemod.allow`](portage/hemod.allow) lists the versions that were checked, and [`verified/`](verified) has the result for each: whether any object or installed file differs, and whether any function calls something else. To check another package:
 
-| Compile step | Time | Speedup |
-|---|---|---|
-| Clang, no precompiled header | 11.05 s | – |
-| Header built first, as planned | 6.42 s | 1.72x |
-| Header built alongside the compile | 5.25 s | 2.10x |
-
-The times include building the header, and every object file came out byte-identical. This was a hand-made test, not the finished tool. The safety rules have become stricter since: one more round under them gave 1.60x and 2.03x.
-
-This package suits the idea well, so don't expect the same everywhere. GCC, Gentoo's default compiler, hasn't been measured, and neither have other packages ([#10](https://github.com/implicitF/hemod/issues/10)).
+```sh
+tests/compare-package.sh --record /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
+```
 
 ## Why it needs care
 
@@ -40,25 +48,31 @@ Gentoo also turns precompiled headers off on purpose in its build scripts. Pleas
 
 ## Run the tests
 
-They need Gentoo, Clang and a C compiler, run as a normal user, and don't touch `/etc/portage`. The first three take a few seconds each.
+They need Gentoo, Clang, Ninja, a C compiler and [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26, run as a normal user, and don't touch `/etc/portage`. All but the last take less than a minute each.
 
 ```sh
 tests/shim.sh           # the wrapper and the key
 tests/portage.sh        # the hooks, with ebuild
 tests/portage-root.sh   # the hooks, with emerge as root inside a private namespace
-tests/compare-package.sh FILE.ebuild   # a whole package, with and without the wrapper
+tests/plan.sh           # planner and wrapper together, on small projects
+tests/symbols.sh        # the check for functions that call something else
+tests/compare.sh        # compare-package.sh notices faults
+tests/allowlist.sh      # every package in the allowlist has a record that passed
+make -C planner-blood check   # the planner's own tests
+tests/compare-package.sh FILE.ebuild   # a whole package, with and without hemod
 ```
 
 `hemod` hasn't been tried on a real installed system. Please don't enable it on one yet.
 
-## Repeat the benchmark
+## Repeat the benchmarks
 
-It needs Gentoo, Clang, the package's build dependencies, and its source tarball already downloaded. It runs as a normal user, installs nothing and doesn't touch `/etc/portage`. Use an idle machine and an empty scratch directory with a few hundred MB free, ideally in RAM.
+They need Gentoo, Clang, the package's build dependencies, and its source tarball already downloaded. They run as a normal user, install nothing and don't touch `/etc/portage`. Use an idle machine.
 
 ```sh
-bench/m0/bench.py --work /tmp/hemod-m0 \
-  --ebuild /var/db/repos/gentoo/kde-frameworks/kwidgetsaddons/kwidgetsaddons-6.32.0.ebuild
+bench/m2/bench.sh /var/db/repos/gentoo/kde-frameworks/kwidgetsaddons/kwidgetsaddons-6.32.0.ebuild
 ```
+
+The hand-made test from Milestone 0 is in `bench/m0`.
 
 ## How work happens here
 

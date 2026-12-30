@@ -10,6 +10,9 @@ struct hemod_key {
 	char key[65];       /* SHA-256 in hex; only set if reason is NULL */
 };
 
-/* argv[0] must be hemocc++, with or without a path; cwd is the compile's real working directory. */
-void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *out);
+/* argv[0] must be hemocc++, with or without a path; cwd is the compile's real
+ * working directory. If flags isn't NULL, it has room for argc entries and gets
+ * the arguments that are part of the key, in order, ending with a NULL. A PCH
+ * for this key must be built with exactly these. */
+void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *out, const char **flags);
 #endif

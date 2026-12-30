@@ -5,7 +5,7 @@ B        := build
 
 all: $(B)/hemocc $(B)/hemocc++ $(B)/hemod-key
 
-$(B)/hemocc: $(B)/main.o
+$(B)/hemocc: $(B)/main.o $(B)/key.o $(B)/sha256.o
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
 
 # One program; it looks at the name it was called by.

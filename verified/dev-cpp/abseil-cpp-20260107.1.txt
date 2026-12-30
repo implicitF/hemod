@@ -1,0 +1,17 @@
+package    dev-cpp/abseil-cpp-20260107.1
+result     pass
+date       2026-12-30
+hemod      f2baf3f4cf81
+clang      23.1.6, libstdc++ from GCC 16
+flags      -march=znver5 -mno-rdseed -mshstk -O2 -pipe -DNDEBUG -DNDEBUG
+use        abi_x86_32 abi_x86_64
+plan       18 of 312 C++ compiles can use a PCH (PCHs: 4, 50 MB)
+headers    4 compiles, 22 of 22 common headers: algorithm array assert.h atomic cassert chrono cmath cstddef cstdint cstring ctime functional iosfwd limits limits.h ostream ratio string string_view type_traits utility vector
+headers    4 compiles, 22 of 22 common headers: algorithm array assert.h atomic cassert chrono cmath cstddef cstdint cstring ctime functional iosfwd limits limits.h ostream ratio string string_view type_traits utility vector
+headers    5 compiles, 14 of 14 common headers: algorithm assert.h cassert cstddef cstdint functional limits.h stddef.h stdint.h string string_view type_traits utility vector
+headers    5 compiles, 14 of 14 common headers: algorithm assert.h cassert cstddef cstdint functional limits.h stddef.h stdint.h string string_view type_traits utility vector
+used       by 18 compiles
+objects    312 compared, 0 differ in the build ID, 0 in anything else
+installed  1004 compared, 0 differ in the build ID, 0 in anything else
+calls      18 compiles with a PCH, 670 functions and variables, 0 changed
+exports    182 programs and libraries, 7763 dynamic symbols, 0 changed, 0 also in a library they use
