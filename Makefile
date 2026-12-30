@@ -4,12 +4,10 @@ SHARE  := $(DESTDIR)$(PREFIX)/share/hemod
 export PREFIX DESTDIR
 
 all:
-	$(MAKE) -C shim-c
-	$(MAKE) -C planner-blood
+	$(MAKE) -C rust
 
 install: all
-	$(MAKE) -C shim-c install
-	$(MAKE) -C planner-blood install
+	$(MAKE) -C rust install
 	install -Dm644 portage/bashrc $(SHARE)/bashrc
 	install -Dm644 portage/env/hemod.conf $(SHARE)/hemod.conf
 	install -Dm644 portage/hemod.allow $(SHARE)/hemod.allow

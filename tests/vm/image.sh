@@ -4,18 +4,19 @@
 # started, and then turns it off. If there are DIR/records, they are in /root/records.
 #
 #     image.sh DIR SCRIPT
+# HEMOD is where hemod was built for that system, if not here.
 #
 # Runs as a normal user, who is root only inside a private user namespace.
 set -e
 [[ $EUID == 0 ]] || exec unshare --map-root-user --map-auto "$(readlink -f "$0")" "$(readlink -f "$1")" "$(readlink -f "$2")"
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+ROOT=${HEMOD:-$(cd "$(dirname "$0")/../.." && pwd)}
 D=$1 R=$1/root
 mkdir -p "$R/var/cache/distfiles"; cp -f "$D"/sources/* "$R/var/cache/distfiles/"
-rm -rf "$R/usr/local/share/hemod"; make -s -C "$ROOT" install DESTDIR="$R" PREFIX=/usr/local # already built, or this fails: Blood isn't in here
+rm -rf "$R/usr/local/share/hemod"; make -s -C "$ROOT" install DESTDIR="$R" PREFIX=/usr/local # already built, or this fails: Rust isn't in here
 rm -rf "$R/root/records"; [[ ! -d $D/records ]] || cp -r --no-preserve=ownership "$D/records" "$R/root/records"
 install -Dm755 "$2" "$R/usr/local/libexec/hemod-vm-test"
 rm -rf "$R/home/tester"; mkdir -p "$R/home/tester/hemod" # for compare-package.sh, already built
-(cd "$ROOT" && cp -a --no-preserve=ownership Makefile portage shim-c planner-blood tests "$R/home/tester/hemod/")
+(cd "$ROOT" && cp -a --no-preserve=ownership Makefile portage tests "$R/home/tester/hemod/" && mkdir "$R/home/tester/hemod/rust" && cd rust && cp -a --no-preserve=ownership Cargo.* Makefile src build "$R/home/tester/hemod/rust/")
 cat > "$R/etc/systemd/system/hemod-vm-test.service" <<'U'
 [Unit]
 Description=Tests of hemod

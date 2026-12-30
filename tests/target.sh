@@ -18,5 +18,12 @@ for p in $PACKAGES; do
 done
 DISTDIR=$D/sources "$ROOT/tests/target/record.sh" "$D/root" "$D/records" $PACKAGES > "$D/record.log" 2>&1 || { tail -40 "$D/record.log"; exit 1; }
 grep -E '^[^ ]*: [0-9]* objects|recorded in' "$D/record.log"
-"$ROOT/tests/vm/image.sh" "$D" "$ROOT/tests/target/inside.sh" || exit 1
+# The other computer builds hemod itself. The programs from here may not even start there: with
+# "-C target-cpu=native" in RUSTFLAGS, as on many Gentoo systems, Rust's own library is only
+# for this processor.
+rm -rf "$D/hemod"; mkdir -p "$D/hemod/rust"
+cp -r "$ROOT"/{Makefile,portage,tests,verified} "$D/hemod/" && cp -r "$ROOT"/rust/{Cargo.toml,Cargo.lock,Makefile,src} "$D/hemod/rust/" || exit 1
+bwrap --unshare-all --die-with-parent --clearenv --setenv HOME /tmp --setenv LC_ALL C.UTF-8 --ro-bind "$D/root" / --dev /dev --proc /proc --tmpfs /tmp --bind "$D/hemod" /tmp/hemod \
+	bash -c '. /etc/profile; make -s -C /tmp/hemod/rust && rm -rf /tmp/hemod/rust/target' > "$D/make.log" 2>&1 || { tail -40 "$D/make.log"; exit 1; }
+HEMOD=$D/hemod "$ROOT/tests/vm/image.sh" "$D" "$ROOT/tests/target/inside.sh" || exit 1
 CPU=${CPU:-Skylake-Client-v4,vendor=GenuineIntel} JOBS=${JOBS:-4} MEMORY=${MEMORY:-8G} exec "$ROOT/tests/vm.sh" "$D"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests hemod-plan and hemocc++ together on small Ninja projects, with the real
-# Clang. Needs clang, ninja and Blood. Takes about 15 seconds.
+# Clang. Needs clang and ninja. Takes about 15 seconds.
 . "$(dirname "$0")/lib.sh"
 export LC_ALL=C
 build_hemod || exit 1

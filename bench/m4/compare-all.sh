@@ -9,7 +9,7 @@
 here=$(readlink -f "$(dirname "$0")")
 if [[ $1 != --one ]]; then
 	out=$1; shift; mkdir -p "$out/log" "$out/verified"
-	make -s -C "$here/../../shim-c" && make -s -C "$here/../../planner-blood" || exit 1
+	(. "$here/../../tests/lib.sh"; build_hemod) || exit 1
 	printf '%s\0' "$@" | xargs -0 -n1 -P"${ATONCE:-3}" "$0" --one "$out"
 	exit
 fi

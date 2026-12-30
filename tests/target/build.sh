@@ -7,7 +7,7 @@
 #     build.sh DIR STAGE3.tar.xz SNAPSHOT.tar.xz
 #
 # Download both files from a Gentoo mirror first, and check their signatures. DIR/root
-# will have the system, about 3 GB. BINHOST is where the binary packages come from, and
+# will have the system, about 4 GB. BINHOST is where the binary packages come from, and
 # MARCH the processor that it builds for (skylake). It can build PACKAGES.
 set -e
 BINHOST=${BINHOST:-https://distfiles.gentoo.org/releases/amd64/binpackages/23.0/x86-64-v3}
@@ -44,7 +44,7 @@ set -e; . /etc/profile
 export FEATURES="-news -merge-wait parallel-install -pid-sandbox -network-sandbox -ipc-sandbox -buildpkg"
 getuto
 w() { emerge --getbinpkgonly --jobs=16 --load-average=24 --color=n --quiet=y "$@" < /dev/null; }
-w --noreplace llvm-core/{clang,llvm-toolchain-symlinks,clang-toolchain-symlinks}:23 dev-build/ninja dev-build/cmake app-portage/portage-utils
+w --noreplace llvm-core/{clang,llvm-toolchain-symlinks,clang-toolchain-symlinks}:23 dev-build/ninja dev-build/cmake dev-lang/rust app-portage/portage-utils
 w --onlydeps --with-bdeps=y $PACKAGES
 I
 chroot "$R" /bin/bash /run/setup.sh > "$D/setup.log" 2>&1 || { tail -40 "$D/setup.log"; exit 1; }

@@ -12,8 +12,8 @@ if [[ $1 != --inside ]]; then
 fi
 set -e
 for d in /var/tmp /dev/shm /var/cache/edb /var/log; do mount -t tmpfs -o mode=1777 tmpfs "$d"; done
-W=/var/tmp/w; mkdir -p "$W/hemod/shim-c"; cp -r "$ROOT/portage" "$W/hemod/"; cp -r "$BIN" "$W/hemod/shim-c/"; cp "$PLAN" "$W/hemod/" # the build user can't read a home directory
-ROOT=$W/hemod BIN=$W/hemod/shim-c/build PLAN=$W/hemod/hemod-plan
+W=/var/tmp/w; mkdir -p "$W/hemod"; cp -r "$ROOT/portage" "$W/hemod/"; cp -r "$BIN" "$W/hemod/bin"; cp "$PLAN" "$W/hemod/" # the build user can't read a home directory
+ROOT=$W/hemod BIN=$W/hemod/bin PLAN=$W/hemod/hemod-plan
 mount -t tmpfs -o mode=1777 tmpfs /tmp
 mount -t devpts -o newinstance,ptmxmode=0666,mode=620 devpts /dev/pts; mount --bind /dev/pts/ptmx /dev/ptmx
 cd /; scratch_portage; chmod -R a+rX "$W"
