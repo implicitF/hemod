@@ -8,34 +8,34 @@ Many C++ packages re-read the same Qt and standard library headers in every file
 
 ## Status
 
-**It works in tests, and is most useful with few jobs.** It has been tested in a virtual Gentoo system, not yet on a real one over a longer time. The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
+**It works in tests, and is most useful with few jobs.** It has been tested in a virtual Gentoo system and timed on a laptop, but not yet installed on a real system. The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
 
 - **Done:** Milestone 0, a hand-made test to see whether the idea pays off.
 - **Done:** Milestone 1, the compiler wrapper and the Portage hooks.
 - **Done:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones. They are off by default, and only packages in an [allowlist](portage/hemod.allow) get them.
 - **Done:** Milestone 3, strict records. If anything has changed since a package was compared, it builds without precompiled headers.
 - **Done:** Milestone 4, 271 packages looked at, 135 compared, 52 timed, and tests in a virtual machine.
-- **Next:** benchmarks on real computers with 4 to 8 threads, and then Milestone 5, a port of the planner to Rust.
+- **In progress:** Milestone 5. Benchmarks on a laptop and with 2 and 4 cores are done. Next are four gaps in the records, and then a port of the planner to Rust.
 
 ## Results so far
 
-Compile and install phases together, including everything `hemod` adds, with Clang 23. All of it was measured on one computer, a Ryzen 9 9950X3D that is used to develop and check `hemod`.
+Compile and install phases together, including everything `hemod` adds, with Clang 23.
 
-**With 8 jobs**, the closest so far to the computers `hemod` is meant for:
+**On a ThinkPad T480**, the kind of computer `hemod` is meant for, with an i7-8650U (4 cores, 8 threads, 8 MB of L3 cache), next to the Ryzen 9 9950X3D that is used to develop it:
 
-| Package | Files that share a PCH | Clang | With `hemod` | Speedup | With 32 jobs |
-|---|---|---|---|---|---|
-| `kwidgetsaddons` 6.32.0 | 85 of 92 | 21.8 s | 11.2 s | **1.95x** | 1.62x |
-| `solid` 6.32.0 | 84 of 104 | 23.4 s | 13.7 s | **1.71x** | 1.42x |
-| `kpeople` 6.32.0 | 27 of 40 | 9.7 s | 7.3 s | **1.34x** | 1.06x |
-| `kcoreaddons` 6.32.0-r1 | 40 of 60 | 12.7 s | 10.3 s | **1.23x** | 0.97x |
-| `kconfig` 6.32.0 | 25 of 49 | 12.6 s | 11.6 s | **1.09x** | 0.94x |
-| `kcodecs` 6.32.0 | 11 of 35 | 4.3 s | 4.6 s | 0.95x | 0.65x |
-| `karchive` 6.32.0 | 7 of 18 | 4.3 s | 5.0 s | 0.87x | 0.72x |
+| Package | Files that share a PCH | T480: Clang | T480: with `hemod` | T480 | Ryzen, 2 of 16 cores | Ryzen, 32 jobs |
+|---|---|---|---|---|---|---|
+| `kwidgetsaddons` 6.32.0 | 85 of 92 | 139.0 s | 61.2 s | **2.27x** | 2.17x | 1.62x |
+| `solid` 6.32.0 | 84 of 104 | 145.9 s | 73.3 s | **1.99x** | 1.88x | 1.42x |
+| `kcoreaddons` 6.32.0-r1 | 40 of 60 | 78.7 s | 52.6 s | **1.49x** | 1.53x | 0.97x |
+| `baloo` 6.32.0 | 74 of 146 | 162.4 s | 112.1 s | **1.45x** | 1.37x | 1.09x |
+| `kconfig` 6.32.0 | 25 of 49 | 63.5 s | 49.6 s | **1.28x** | 1.29x | 0.94x |
+| `kcodecs` 6.32.0 | 11 of 35 | 25.5 s | 21.0 s | **1.21x** | 1.29x | 0.65x |
+| `karchive` 6.32.0 | 7 of 18 | 23.3 s | 21.7 s | **1.07x** | 1.11x | 0.72x |
 
-This is a fast processor with fewer jobs, not an old laptop. Slower cores, less cache and less memory can move these numbers either way, so measuring on real ones comes next.
+Even the smallest one measured gets faster there, but packages with only 4 to 6 such files may not. Very large ones gain little if their files have few headers in common: `plasma-workspace` only got about 1.04x on 4 of the Ryzen's cores, which is hardly more than two builds differ anyway. This T480 has a better cooler than a normal one, so another may get slower when it is hot. [The plan](docs/PLAN.md#milestone-5-target-hardware-and-rust-port) has all numbers with few cores.
 
-**With 32 jobs**, the baseline that every change is checked against, `hemod` has it hardest. Preparing the headers usually takes one to three seconds, however many cores there are, and small packages are built by then. Of 51 packages that were timed and come out identical, 16 get at least 5% faster, most of them with 65 or more files that share a header. `kimageannotator` is the best with 1.66x. 21 get at least 5% slower.
+**With 32 jobs**, the baseline that every change is checked against, `hemod` has it hardest. Preparing the headers usually takes one to three seconds even with that many cores, and small packages are built by then. Of 51 packages that were timed and come out identical, 16 get at least 5% faster, most of them with 65 or more files that share a header. `kimageannotator` is the best with 1.66x. 21 get at least 5% slower.
 
 Half of the 271 packages that were looked at get no precompiled header at all, with any number of jobs, among them LLVM, Mesa and OpenCV.
 
@@ -45,7 +45,7 @@ Half of the 271 packages that were looked at get no precompiled header at all, w
 
 ## How it works
 
-1. **When the compile phase starts,** the planner `hemod-plan` reads the package's list of compiles from Ninja, finds the system headers its files share, checks that everything is as in the package's record, and builds a precompiled header for each group of files with the same flags. That usually takes one to three seconds, and longer in very large packages, next to the first build steps.
+1. **When the compile phase starts,** the planner `hemod-plan` reads the package's list of compiles from Ninja, finds the system headers its files share, checks that everything is as in the package's record, and builds a precompiled header for each group of files with the same flags. It runs next to the first build steps, and usually takes one to three seconds with many cores, about 5 to 13 on a T480, and longer in very large packages.
 2. **During it,** the compiler wrapper `hemocc++` looks up each file and adds the matching precompiled header. Anything else goes to the real compiler unchanged. If a compile fails with the header, it is repeated without it.
 3. **Afterwards,** everything is deleted. Nothing runs in the background.
 
@@ -57,15 +57,19 @@ None, until you say so. A package only gets precompiled headers if:
 - its exact version is in `/etc/portage/hemod.allow`, and
 - `/etc/portage/hemod.verified` has a record of its comparison that still fits.
 
-[`portage/hemod.allow`](portage/hemod.allow) lists the versions that were checked, and [`verified/`](verified) has the record for each. It says whether any object or installed file differs, and whether any function calls something else. It also locks what that result depends on: Clang itself, the flags, and a checksum of every file that those compiles read. After an update of Clang, GCC, glibc or Qt, or with a patch of your own, the record is stale. The package then builds normally, and Portage shows what changed.
+[`portage/hemod.allow`](portage/hemod.allow) lists the versions that were checked, and [`verified/`](verified) has the record for each. It says whether any object or installed file differs, and whether any function calls something else. It also locks what that result depends on: Clang itself, the flags, and a checksum of every file that those compiles read. After an update of Clang, GCC, glibc or Qt, or with a patch of your own, the record is stale. The package then builds normally, and Portage shows what changed. Four rare kinds of change aren't noticed yet, such as a new header that hides an old one, and can change a program. They are the [known gaps](docs/PLAN.md#records), most of which are to be closed next.
 
-The records here only fit the machine they were made on. Even a system with the same Clang, glibc and Qt can have other packages whose headers get used, so make your own. That is part of the next section.
+The records here only fit the machine they were made on. Even a system with the same Clang, glibc and Qt can have other packages whose headers get used, so make your own. That is part of the next section. A faster computer can make them for a slower one, but only inside an exact copy of its system. That works in a test, and [the plan](docs/PLAN.md#records-from-another-computer) says what is still missing.
 
 `hemod` doesn't use ccache for compiles with a precompiled header, so if you often build the same version again, plain Clang with ccache can be faster.
 
 ## Try it on your system
 
-So far `hemod` has only been used in a virtual Gentoo system, where `tests/vm.sh` does the same steps as below. It needs Clang, Ninja and [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26.
+So far `hemod` has only been installed in a virtual Gentoo system, where `tests/vm.sh` does the same steps as below. It needs:
+
+- Gentoo on x86-64 with glibc 2.27 or newer, and an **Intel Haswell, AMD Zen or newer processor that has AVX2**. Many Pentium, Celeron and Atom processors don't have it, even newer ones, and some virtual machines hide it. `grep -c avx2 /proc/cpuinfo` shows 0 then. These are the requirements of Blood, the language of today's planner. The planned port to Rust will also run on older x86-64 processors.
+- [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26. It needs Clang 16 or newer, but `hemod` itself has only been tested with Clang 23.
+- Ninja.
 
 1. As your normal user, compare the package. This builds it twice in a scratch directory and installs nothing. Its build dependencies have to be installed and its source downloaded.
 
@@ -73,9 +77,9 @@ So far `hemod` has only been used in a virtual Gentoo system, where `tests/vm.sh
    tests/compare-package.sh --record /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
    ```
 
-   This takes at least as long as two builds, so it only pays off for a version that you build several times. With the 8-job times above, `kwidgetsaddons` has to be built four times to make up for it.
+   This takes longer than two builds, so it only pays off for a version that you build several times. On the T480 it took over 6 minutes for `kwidgetsaddons`, which has to be built five more times to make up for it, all before an update of Clang, GCC, glibc or Qt makes the record stale. Other packages need more.
 
-   If it passes, the record is in `verified/CATEGORY/PACKAGE-VERSION.txt`. If it doesn't, leave the package alone. Then see whether it is any faster, with `bench/m4/bench.sh` and the same file: small packages often aren't.
+   If it passes, the record is in `verified/CATEGORY/PACKAGE-VERSION.txt`. If it doesn't, leave the package alone. Then see whether it is any faster, with `JOBS=$(nproc) bench/m4/bench.sh` and the same file: small packages often aren't.
 2. Install `hemod` to `/usr/local` with `make`, and then `make install` as root.
 3. Turn it on for that package, as root:
 
@@ -98,7 +102,7 @@ Gentoo also turns precompiled headers off on purpose in its build scripts. Pleas
 
 ## Run the tests
 
-They need Gentoo, Clang, Ninja, a C compiler and [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26, run as a normal user, and don't touch `/etc/portage`. All but `vm.sh` and `compare-package.sh` take less than a minute each.
+They need Gentoo, Clang, Ninja, a C compiler and [Blood](docs/PLAN.md#6-blood-0026-notes) 0.0.26, run as a normal user, and don't touch `/etc/portage`. All but `vm.sh`, `target.sh` and `compare-package.sh` take less than a minute each.
 
 ```sh
 tests/shim.sh           # the wrapper and the key
@@ -109,17 +113,26 @@ tests/symbols.sh        # the check for functions that call something else
 tests/compare.sh        # compare-package.sh notices faults
 tests/allowlist.sh      # every package in the allowlist has a record that passed
 tests/vm.sh DIR         # hemod installed and used in a virtual Gentoo system, see tests/vm/build.sh
+tests/target.sh DIR     # records made here, used on a virtual slower computer, see tests/target/build.sh
 make -C planner-blood check   # the planner's own tests
 tests/compare-package.sh FILE.ebuild   # a whole package, with and without hemod
 ```
 
 ## Repeat the benchmarks
 
-They need Gentoo, Clang, the package's build dependencies, and its source tarball already downloaded. They run as a normal user, install nothing and don't touch `/etc/portage`. Use an idle machine.
+They need Gentoo, Clang, the package's build dependencies, and its source tarball already downloaded. They run as a normal user, install nothing and don't touch `/etc/portage`. Use an idle machine. Without `JOBS`, they use 32 jobs.
 
 ```sh
 bench/m4/bench.sh -v "gcc clang hemod" /var/db/repos/gentoo/kde-frameworks/kwidgetsaddons/kwidgetsaddons-6.32.0.ebuild
 ```
+
+To see how it does on a smaller computer, put `bench/m5/limited.sh` in front. This one uses 4 cores with both of their threads, and 8 GB of memory:
+
+```sh
+JOBS=8 bench/m5/limited.sh 4 8G bench/m4/bench.sh -p 3 /var/db/repos/gentoo/kde-frameworks/kwidgetsaddons/kwidgetsaddons-6.32.0.ebuild
+```
+
+`-p 3` also runs the planner alone three times, and shows what it needs itself and what Clang needs. The raw results are in `bench/m5/results`.
 
 `bench/m4` also has the scripts that look at many packages at once, and all raw results. The hand-made test from Milestone 0 is in `bench/m0`.
 

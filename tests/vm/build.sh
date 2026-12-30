@@ -63,29 +63,4 @@ for r in $(portageq get_repos /); do cp -r --no-preserve=ownership "$(portageq g
 echo "merged: $(ls -d "$R"/var/db/pkg/*/*/ | wc -l) packages, $(du -sh "$R" | cut -f1)"
 cp "$D/state" "$D/merged"
 fi
-mkdir -p "$R/var/cache/distfiles"; cp -f "$D"/sources/* "$R/var/cache/distfiles/"
-rm -rf "$R/usr/local/share/hemod"; make -s -C "$ROOT" install DESTDIR="$R" PREFIX=/usr/local # already built, or this fails: Blood isn't in here
-install -Dm755 "$ROOT/tests/vm/inside.sh" "$R/usr/local/libexec/hemod-vm-test"
-rm -rf "$R/home/tester"; mkdir -p "$R/home/tester/hemod" # for compare-package.sh, already built
-(cd "$ROOT" && cp -a --no-preserve=ownership Makefile portage shim-c planner-blood tests "$R/home/tester/hemod/")
-cat > "$R/etc/systemd/system/hemod-vm-test.service" <<'U'
-[Unit]
-Description=Tests of hemod
-After=systemd-user-sessions.service
-[Service]
-Type=oneshot
-ExecStart=/usr/local/libexec/hemod-vm-test
-ExecStopPost=/usr/bin/systemctl --no-block poweroff
-StandardOutput=journal+console
-StandardError=journal+console
-TimeoutStartSec=infinity
-U
-echo "/dev/vda / ext4 defaults,noatime 0 1" > "$R/etc/fstab"; echo hemod-vm > "$R/etc/hostname"; : > "$R/etc/machine-id"
-mkdir -p "$R"/{proc,sys,dev,run,tmp,root,var/tmp}; chmod 1777 "$R/tmp" "$R/var/tmp"
-# What a normal installation has from its first setup.
-chroot "$R" /bin/bash -c 'ldconfig; env-update; systemctl preset-all; systemd-sysusers; id tester || useradd -M tester; chown -R tester: /home/tester; mkdir -p /etc/portage/package.use' > "$D/setup.log" 2>&1 || { tail "$D/setup.log"; exit 1; }
-# Only now, because preset-all turns everything else off.
-ln -sf /usr/lib/systemd/system/multi-user.target "$R/etc/systemd/system/default.target"
-mkdir -p "$R/etc/systemd/system/multi-user.target.wants"; ln -sf ../hemod-vm-test.service "$R/etc/systemd/system/multi-user.target.wants/"
-rm -f "$D/base.img"; mkfs.ext4 -q -d "$R" -E lazy_itable_init=1 "$D/base.img" "${SIZE:-40}G"
-echo "image: $(du -h "$D/base.img" | cut -f1)"
+exec "$ROOT/tests/vm/image.sh" "$D" "$ROOT/tests/vm/inside.sh"

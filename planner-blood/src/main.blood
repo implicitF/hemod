@@ -20,6 +20,8 @@ pub struct Args {
     build_dir: Vec<str>,
     @cli.Command(long: "jobs", short: "j", help: "How many programs to run at once", default: "1")
     jobs: u64,
+    @cli.Command(long: "pchs", help: "How many PCHs to build at most, if memory allows. As many as jobs, if 0", value_name: "N", default: "0")
+    pchs: u64,
     // One of these three, so that a check can't be left out by mistake.
     @cli.Command(long: "record", help: "Plan nothing unless everything is as in this record", value_name: "FILE", default: "")
     record: str,
@@ -393,7 +395,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
         }
     }
     // A record has to have all of them, whatever this machine can do at once.
-    let most = most_groups(allowed, if a.write_record.is_empty() { a.jobs } else { 32 })
+    let most = most_groups(allowed, if !a.write_record.is_empty() { 32 } else if a.pchs > 0 { a.pchs } else { a.jobs })
     if !a.write_record.is_empty() && most < std.num.min(plans.len(), 32) { fail PlanError.Record { why: "not enough memory for all PCHs" } }
     let limited = plans.len() - std.num.min(most, plans.len())
     for n in most..std.num.max(most, plans.len()) { note(mut report.why, "over the limit for memory or jobs", plans[n].sources.len()) }

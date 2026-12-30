@@ -70,7 +70,7 @@ def size(label, low, high):
     x = sorted(times[p]["clang"] / times[p]["hemod"] for p in timed if low <= int(survey[p]["planned"]) < high)
     return [label, str(len(x)), f"{statistics.median(x):.2f}x", f"{x[0]:.2f}x to {x[-1]:.2f}x", str(sum(v >= 1.05 for v in x)), str(sum(v <= 0.95 for v in x))]
 table(["Compiles with a PCH", "Packages", "Median", "Range", "At least 5% faster", "At least 5% slower"], (size(*r) for r in sizes))
-out += ["## With 8 jobs", "", "The same processor with 8 jobs instead of 32, as a first hint for machines with fewer cores. Their cores are also slower, and that isn't measured yet.", ""]
+out += ["## With 8 jobs", "", "The same processor with 8 jobs instead of 32, as a first hint for machines with fewer cores. Their cores are also slower. Milestone 5 in [PLAN.md](PLAN.md#milestone-5-target-hardware-and-rust-port) has times from a ThinkPad T480.", ""]
 def both(p):
     t = fewer[p]
     return [name(p), used(p), seconds(t["clang"]), seconds(t["hemod"]), f"{t['clang'] / t['hemod']:.2f}x", f"{times[p]['clang'] / times[p]['hemod']:.2f}x"]

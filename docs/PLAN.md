@@ -4,7 +4,7 @@
 **Target Platform:** Gentoo Linux (Portage `src_compile` lifecycle)  
 **Target Hardware:** computers with 4 to 8 threads, such as ThinkPad T440p and T480 laptops, and small virtual machines  
 **Workflow:** Prototype the planner in **Blood** -> measure real packages -> measure on target hardware -> port to **Rust**  
-**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Milestone 4, many packages, is done: `hemod` pays off most with few jobs, and in packages where many files share headers. Next are benchmarks on the target hardware, which guide Milestone 5. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
+**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Milestone 4, many packages, is done: `hemod` pays off most with few jobs, and in packages where many files share headers. Milestone 5 has begun: benchmarks on a ThinkPad T480 and with 2 and 4 cores are done. Next are the gaps in the records, and then the port to Rust. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
 
 ---
 
@@ -14,7 +14,7 @@
 
 ### Core Principles
 * **Plan once, up front:** CMake and Meson packages have a complete list of their compiles when `src_configure` ends. `hemod-plan` reads it once, as the compile phase starts.
-* **No daemon or sockets:** the planner runs once, for a second or two, next to the first build steps, and then exits. Compiles wait for it, and after that the wrapper only reads files that no longer change.
+* **No daemon or sockets:** the planner runs once, for a few seconds, next to the first build steps, and then exits. Compiles wait for it, and after that the wrapper only reads files that no longer change.
 * **Per-ebuild isolation:** every build has its own directory in `/dev/shm`, deleted when the compile phase ends. PCHs are never shared between ebuilds.
 * **Same output:** Clang still does all parsing and code generation. The output matches a normal build only if the safety rules in section 5 are followed, so precompiled headers are off by default, and each package is compared before it gets any.
 * **Fall back when unsure:** anything not in the index goes to the real compiler unchanged.
@@ -24,11 +24,25 @@
 
 | | Used for | What it shows |
 |---|---|---|
-| **32 jobs** on a Ryzen 9 9950X3D | Development, comparisons, and a fast baseline that every change is checked against | The hardest case. Preparing the PCHs usually takes one to three seconds, however many cores there are, so small packages lose and only large ones with about 80 or more suitable files win clearly. |
-| **8 jobs** on the same computer | A first hint for the target | Five of the seven packages measured get faster, by 1.09x to 1.95x. `karchive` and `kcodecs` still lose. |
-| **Real computers with 4 to 8 threads** | The numbers that count | Not measured yet. That is the first task of Milestone 5. |
+| **32 jobs** on a Ryzen 9 9950X3D | Development, comparisons, and a fast baseline that every change is checked against | The hardest case. Preparing the PCHs usually takes one to three seconds even with that many cores, so small packages lose and only large ones with about 80 or more suitable files win clearly. |
+| **2 or 4 cores with two threads each, and 8 GB,** on the same computer | The target, repeatable while developing | With 2 cores, all seven packages that were also measured on the laptop get faster, by 1.11x to 2.17x. With 4 cores, `karchive` breaks even. |
+| **A ThinkPad T480**, 4 cores with 8 threads | The numbers that count | All seven packages measured get faster, by 1.07x to 2.27x. |
 
-The second line isn't the third. Eight jobs on the 9950X3D each have a fast core and much cache to themselves, while eight threads of a laptop share four cores. Building the PCH gets slower there as well, and so does everything it saves.
+The laptop gains more than the 9950X3D with the same number of cores, in each of the seven packages. A build takes about four times as long there, but preparing the PCH only about three times in packages with one PCH, so it weighs less. Milestone 5 has the details.
+
+### What It Needs to Run
+
+| Part | Needs |
+|---|---|
+| The planner, as Blood 0.0.26 builds it | Linux on x86-64 with an **Intel Haswell or AMD Zen processor or newer that has AVX2**, and glibc 2.27 or newer. Those are Blood's own requirements. Its programs use AVX2, and stop with an illegal instruction without it. |
+| Building it | Blood 0.0.26, which needs the same and Clang 16 or newer |
+| The wrapper and `hemod-key` | Plain C, any x86-64 processor |
+| The precompiled headers | Clang 23, the only version that the safety rules were tested with |
+
+* **The laptops are just above that line:** the T440p has a Haswell processor and the T480 a newer one. Below it are Ivy Bridge and older, Pentium, Celeron and Atom processors without AVX2, some of them much newer than Haswell, and virtual machines whose processor model hides AVX2, as QEMU's default does.
+* **On an older processor** the planner can't run, so the package builds with Clang alone.
+* **A way around it, for now:** Blood can build for older processors with `BLOOD_CPU=generic`. A planner built that way ran on emulated Ivy Bridge, Nehalem and Core 2 processors and made the same index for `kwidgetsaddons`. It has to be built on a newer computer, because Blood itself needs one. `hemod` doesn't offer this yet.
+* **The Rust port removes the limit** (Milestone 5). Rust builds for every x86-64 processor by default and runs on them, too.
 
 ### Decision: No Daemon
 The first version of this plan had a background daemon that counted includes as compiles arrived. It was dropped on 2026-12-29 ([#9](https://github.com/implicitF/hemod/issues/9)): with 32 jobs, many compiles start before a daemon has learned anything, and it would add sockets, lifecycle handling and eviction. Milestone 0 got its whole gain without one.
@@ -47,7 +61,8 @@ hemod/
 ├── bench/
 │   ├── m0/                 # Milestone 0: benchmark script and raw results
 │   ├── m2/                 # Milestone 2: src_compile with and without hemod
-│   └── m4/                 # Milestone 4: survey, comparison and benchmark of many packages, with results
+│   ├── m4/                 # Milestone 4: survey, comparison and benchmark of many packages, with results
+│   └── m5/                 # Milestone 5: limits to fewer cores and less memory, the planner alone, with results
 ├── shim-c/                 # Milestone 1: hemocc and hemocc++, one small C program
 │   ├── Makefile
 │   └── src/
@@ -66,7 +81,7 @@ hemod/
 │       ├── run.blood       # Runs other programs. The tests replace it
 │       └── main.blood      # Puts it together
 ├── planner-rust/           # Milestone 5
-├── tests/                  # Wrapper, planner, hooks, whole-package comparison, and a Gentoo VM
+├── tests/                  # Wrapper, planner, hooks, whole-package comparison, a Gentoo VM, and a slower computer as another VM
 ├── verified/               # One record per compared package version: the result, and its lock
 └── portage/
     ├── bashrc              # pre_src_compile / post_src_compile hooks and cleanup
@@ -163,14 +178,38 @@ A comparison only says something about the exact input it was made with. In test
 
 * **All or nothing:** one difference, and the whole package builds with Clang alone. The build log says what changed, and that the package has to be compared again.
 * **Not a difference:** the work directory, in arguments and in the package's own files; the build date in `SOURCE_DATE_EPOCH`; colours and line widths of messages; the paths of outputs. PCHs that this machine leaves out because of `-j` or little memory aren't one either: each compile that still gets a PCH gets the one that was compared.
-* **Files that the build itself makes** aren't in it, because they may not exist yet when the planner runs. They follow from files that are, from the package's other sources, and from the programs that make them.
+* **Files that the build itself makes** aren't in it, because they may not exist yet when the planner runs. That is a gap, see below.
 * **A record fits one system, not one kind of system.** An update of Clang, GCC, glibc, the kernel headers or Qt makes it stale, and so does another processor with `-march=native`. Other installed packages are enough, too: the virtual system of Milestone 4 has the same builds of Clang, glibc and Qt as the one that made the records, but no `dev-cpp/tbb`. libstdc++ reads TBB's headers if they are there, although nothing depends on them, so every KDE record was stale. That is right, because the compiles do read something else. The ones in `verified/` are examples of what was compared for this project. `tests/compare-package.sh --record` makes one for yours.
 * **A record has to be usable:** `tests/compare-package.sh` configures the package once more, without its fixed build date, and only keeps the record if that build would accept it. A package that writes the time into a header can't have one.
-* **Cost:** the check adds about 20 ms to the planner's 1.7 s for `kwidgetsaddons`, because it runs next to the search for headers. A stale record is noticed after 0.2 s, before any PCH is built.
+* **Cost:** on the 9950X3D, the check adds about 20 ms to the planner's 1.7 s for `kwidgetsaddons`, because it runs next to the search for headers. A stale record is noticed after 0.2 s, before any PCH is built. On a T480 that takes 0.8 s.
 
-**Known gaps:**
-* **A new header can hide an old one.** If an update adds a header with the same name to a directory that Clang searches earlier, the compile reads that one, while the planner still finds the old file unchanged. For headers in a PCH it does notice, because Clang lists what it read. `__has_include` of a file that didn't exist is the same case. Checking this would mean searching for every include of every source again.
-* **`.ui` files** aren't in the record, because no compile reads them, only the `ui_*.h` made from them.
+**Known gaps:** in these cases a record is still accepted, although a compile reads something that was never compared. All four were reproduced with small projects, on one computer, and in each the object came out different without a message. The first two need a new format for records, and the second one for the index as well, so they should be closed before the port to Rust.
+* **A new header can hide an old one** ([#35](https://github.com/implicitF/hemod/issues/35)). If an update adds a header with the same name to a directory that Clang searches earlier, the compile reads that one, while the planner still finds the old file unchanged. For headers in a PCH it does notice, because Clang lists what it read. `__has_include` of a file that didn't exist is the same case. *Fix:* also record where the includes that the planner looks up anyway lead to. That leaves open a `__has_include` that includes nothing, and includes that depend on the project's own macros.
+* **Files made during the build** ([#36](https://github.com/implicitF/hemod/issues/36)): the output of `moc` and `uic`, and so `.ui` files as well. In `kwidgetsaddons`, 73 of the 85 sources with a PCH include some. *Fix:* put their checksums into the index, and `hemocc++` checks them before it uses the PCH.
+* **`-MMD`** ([#37](https://github.com/implicitF/hemod/issues/37)) leaves system headers out of Ninja's dependency log, and so out of the record. CMake and Meson don't use it. *Fix:* no PCH for such compiles.
+* **Headers that a build step makes without telling Ninja** ([#38](https://github.com/implicitF/hemod/issues/38)), if they are included inside `#if`. *Fix:* the same checksums, and no record if a file is missing that nobody knows.
+
+Two more things that a record doesn't cover: `distcc` and `icecream` could run a compile with a PCH on another computer ([#39](https://github.com/implicitF/hemod/issues/39)), and a package that is updated while another one builds. Within one `emerge`, Portage waits with that by default (`merge-wait` in `FEATURES`), and `hemod` relies on it. Two `emerge` commands at the same time aren't covered.
+
+### Records from Another Computer
+A comparison builds the package at least twice, which is slow on the computers that `hemod` is for. A fast one can do it for them.
+
+**When it is worth it:** only if the slow computer has to compile the package itself. A comparison builds exactly that version twice. In the same copy, the fast computer could make a binary package of it instead. Installing that takes seconds, where `hemod` still needs about half the time of a normal build or more. So whoever has a fast computer at hand is better off with binary packages.
+
+**What it takes:**
+1. **An explicit processor on the slow computer**, such as `-march=skylake`. `-march=native` means another processor on each computer, and gives other flags. `record.sh` refuses it.
+2. **An exact copy of its system** on the fast one: programs, libraries and headers, `/etc/portage`, `/etc/clang`, the list of installed packages and the package repositories, but no home directories, keys or network settings. The same package versions and USE flags aren't enough, because the record has checksums of Clang and of every header. Two computers that compiled their own Clang can't be expected to match.
+3. **The comparison inside that copy:** `tests/target/record.sh ROOT OUT CATEGORY/PACKAGE-VERSION` starts `tests/compare-package.sh --record` in it with bubblewrap, as a normal user, without network, and with the copy read-only. The fast computer's own packages and `/etc/portage` play no part.
+4. **The records**, copied to `/etc/portage/hemod.verified` on the slow computer, which has the same version of `hemod`. Its planner checks them like its own. If anything differs, the package builds with Clang alone.
+5. **A new copy after each update** of the slow computer. Each computer needs its own copy and its own records.
+
+**What was tried:** a system made from Gentoo's own stage 3 and binary packages with `-march=skylake`, which shares nothing with the 9950X3D's (`tests/target/build.sh`). The 9950X3D made records for `box2d` and `kwidgetsaddons` in it. A virtual machine on the same computer, with Skylake as its processor model, 4 threads and 8 GB, then built both, with and without `hemod` (`tests/target.sh`). All 14 checks passed: both records were accepted, as many compiles used a PCH as recorded, and the installed files were identical. A changed system header and `-march=native` were both refused, with the reason in the build log.
+
+**What is missing:**
+* The known gaps above. They weigh more here, because an exact copy only closes them until the next update of either side.
+* A run with a real laptop, and a script that makes the copy and checks that it is one.
+* Records don't say which version of the planner's PCH options they were made with. So both computers need the same version of `hemod`, and nothing checks that yet.
+* Objects from the two computers must not be compared with each other. Clang calculates constants such as `sin(1.0)` with the C library of the computer it runs on, so they can differ without any PCH. Both builds of a comparison run on the same computer, which is all it needs.
 
 ### Settings
 
@@ -374,23 +413,91 @@ Relaxing the first two was tried and gains almost nothing, because most of those
 ### Milestone 5: Target Hardware and Rust Port
 **Goal:** a planner for daily use on the target hardware. Blood's README calls the language early pre-alpha, and on a slow processor with little memory, what the planner needs matters more.
 
-**What the planner needs today**, with 8 jobs on the 9950X3D:
+**With few cores** ([#31](https://github.com/implicitF/hemod/issues/31), 2026-12-30). Compile and install phases together, Clang alone and with `hemod`, with one job per thread. The 9950X3D had 8 GB of memory, the T480 32:
 
-| Package | Whole planner run | The planner itself | Clang, building and testing the PCHs |
-|---|---|---|---|
-| `kwidgetsaddons`, 92 compiles | 2.2 s | 0.06 s of processor time, 8 MB | 2.1 s, up to about 300 MB |
-| `ktexteditor`, 164 compiles | 3.7 s | 0.11 s, 11 MB | 3.4 s, up to about 340 MB |
-| `digikam`, 2,361 compiles | 10.6 s | 3.3 s, 393 MB | 32 s, up to about 2 GB |
+| Package | T480, 4 cores, 8 threads | | 9950X3D, 4 cores, 8 threads | | 9950X3D, 2 cores, 4 threads | | 8 jobs, all cores | 32 jobs |
+|---|---|---|---|---|---|---|---|---|
+| `kwidgetsaddons` | 139.0 s, 61.2 s | **2.27x** | 34.2 s, 16.9 s | **2.02x** | 62.6 s, 28.8 s | **2.17x** | 1.95x | 1.62x |
+| `solid` | 145.9 s, 73.3 s | **1.99x** | 35.8 s, 20.2 s | **1.77x** | 64.9 s, 34.5 s | **1.88x** | 1.71x | 1.42x |
+| `kcoreaddons` | 78.7 s, 52.6 s | **1.49x** | 19.3 s, 14.1 s | **1.38x** | 35.1 s, 23.0 s | **1.53x** | 1.23x | 0.97x |
+| `baloo` | 162.4 s, 112.1 s | **1.45x** | 39.2 s, 28.4 s | **1.38x** | 72.8 s, 53.0 s | **1.37x** | | 1.09x |
+| `kconfig` | 63.5 s, 49.6 s | **1.28x** | 17.1 s, 14.2 s | **1.21x** | 27.4 s, 21.2 s | **1.29x** | 1.09x | 0.94x |
+| `kcodecs` | 25.5 s, 21.0 s | **1.21x** | 6.3 s, 5.8 s | **1.09x** | 11.3 s, 8.7 s | **1.29x** | 0.95x | 0.65x |
+| `karchive` | 23.3 s, 21.7 s | **1.07x** | 6.0 s, 6.0 s | 0.99x | 10.2 s, 9.2 s | **1.11x** | 0.87x | 0.72x |
+| `kdeplasma-addons` | | | | | 192 s, 185 s | 1.04x | | 1.01x |
+| `plasma-workspace` | | | 431 s, 414 s | 1.04x | 872 s, 814 s | 1.07x | | 1.04x |
 
-These were measured next to other work, so the times are rough. A port to Rust can only shrink the third column. That helps large packages. For the others, the time goes into Clang, and only fewer or smaller PCHs would change it.
+The first seven are medians of two rounds, which differ by at most 2%, and by 5% for `karchive` on the 9950X3D. `kdeplasma-addons` was built once. So was `plasma-workspace` with 4 cores, and twice with 2, where Clang alone took 843 s and 901 s. Its builds had no warm-up round, and Clang alone always came first, which may favour `hemod` a little. So its gain is hardly more than the difference between two builds.
+
+* **The T480** has an i7-8650U with 8 MB of L3 cache, Gentoo, and the same versions of Clang and of the packages, built with `-march=native`. It was plugged in and otherwise idle. It isn't a stock one: it has the cooler with two heat pipes from the model with an NVIDIA chip, without that chip in use, and a PTM7950 thermal pad. It didn't get hotter than 79 °C. A stock one may slow down when it is hot, and wasn't measured.
+* **Sharing cores helps `hemod`.** Every package that was also measured with `-j8` on all cores does better with 8 threads on 4 cores. The compiles get slower, and the PCH saves a part of each.
+* **Small packages lose little or nothing** ([#26](https://github.com/implicitF/hemod/issues/26)): the smallest one measured, with 7 compiles that use a PCH, breaks even with 4 cores of the 9950X3D, and wins with 2 and on the T480. Packages with 4 to 6 weren't measured, and may lose a little.
+* **Memory was never short.** On the 9950X3D, where it was measured, no build used more than 3.4 GB, PCHs included, or had to wait for memory, not even `kate-addons` with 4 threads and only 4 GB. In small packages `hemod` often needs less than Clang alone, because each compile does.
+* **The comparison pays off after the fifth build at best:** on the T480, `tests/compare-package.sh` took 6:21 minutes for `kwidgetsaddons`, and each later build of the same version saves 78 s. No other package measured saves more, and `karchive` saves 1.5 s, so it never makes up for its comparison in practice. All these builds have to happen before an update of Clang, GCC, glibc or Qt makes the record stale. So for a package that is built once or twice per version, a record made on the same computer costs more than it saves. Besides the two builds, it configures three times and compiles each source with a PCH twice more to compare the calls. All of its 15 checks passed there, and every object and installed file was the same.
+
+**How it was limited:** `bench/m5/limited.sh`, with a systemd scope for memory (and at most 2 GB of swap) and `taskset` for the cores, because without root rights systemd ignores `AllowedCPUs` here. Two more things are different from `systemd-run --scope -p AllowedCPUs=0-3 -p MemoryMax=8G`:
+* On the 9950X3D, processors 0 to 3 are four cores with one thread each. The second threads are 16 to 31. So the tests ran on 8 to 11 with 24 to 27, which are 4 cores with both threads, or half of them. They belong to the half of the processor with the smaller L3 cache, 32 MB instead of 96.
+* A limit on a control group doesn't show in `/proc/meminfo`, where the planner looks. So the tests put the limit there as well. In a container with less memory than its host, the planner allows itself too much. With one PCH per job that hardly matters, but with more it would ([#40](https://github.com/implicitF/hemod/issues/40)).
+
+Neither the cache nor the speed of the cores can be reduced this way. The T480 shows what that means: it needs about four times as long, and `hemod` helps it more.
+
+**The planner and Clang, measured apart.** The planner ran alone after the configure phase, median of three runs. On the 9950X3D it didn't check a record, which costs little there. On the T480 it did, and that takes longer (see below):
+
+| Package | PCHs | Whole run | Before, building and testing the PCHs | The planner itself | Clang | Largest Clang |
+|---|---|---|---|---|---|---|
+| **4 cores, 8 threads** | | | | | | |
+| `kwidgetsaddons`, 92 compiles | 1 | 1.6 s | 0.2, 1.3 and 0.2 s | 0.04 s, 8 MB | 1.7 s | 313 MB |
+| `kconfig`, 49 compiles | 3 | 1.8 s | 0.3, 1.4 and 0.2 s | 0.12 s, 9 MB | 5.3 s | 297 MB |
+| `baloo`, 146 compiles | 6 | 2.7 s | 0.5, 1.9 and 0.3 s | 0.23 s, 13 MB | 12.6 s | 303 MB |
+| `kdeplasma-addons`, 360 compiles | 6 | 2.8 s | 0.6, 1.9 and 0.3 s | 0.31 s, 23 MB | 13.3 s | 296 MB |
+| `plasma-workspace`, 1,190 compiles | 8 | 4.0 s | 0.9, 2.4 and 0.6 s | 0.49 s, 125 MB | 23.6 s | 322 MB |
+| `digikam`, 2,361 compiles | 6 | 7.2 s | 3.9, 2.9 and 0.4 s | 2.35 s, 400 MB | 21.8 s | 435 MB |
+| **2 cores, 4 threads** | | | | | | |
+| `kwidgetsaddons` | 1 | 1.7 s | 0.2, 1.3 and 0.2 s | 0.04 s, 8 MB | 1.7 s | 313 MB |
+| `kconfig` | 3 | 2.5 s | 0.4, 1.9 and 0.2 s | 0.12 s, 9 MB | 6.5 s | 297 MB |
+| `baloo` | 4 | 3.0 s | 0.5, 2.1 and 0.4 s | 0.17 s, 11 MB | 10.6 s | 299 MB |
+| `kdeplasma-addons` | 4 | 2.9 s | 0.5, 2.1 and 0.3 s | 0.17 s, 19 MB | 10.1 s | 295 MB |
+| `plasma-workspace` | 4 | 3.8 s | 0.8, 2.3 and 0.7 s | 0.32 s, 126 MB | 12.8 s | 321 MB |
+| `digikam` | 4 | 7.4 s | 3.8, 3.1 and 0.5 s | 2.22 s, 400 MB | 15.7 s | 435 MB |
+| **T480, 4 cores, 8 threads** | | | | | | |
+| `kwidgetsaddons` | 1 | 4.9 s | 0.8, 3.7 and 0.4 s | 0.22 s, 8 MB | 4.8 s | 312 MB |
+| `kconfig` | 3 | 6.7 s | 1.3, 4.8 and 0.7 s | 0.55 s, 9 MB | 19.0 s | 300 MB |
+| `baloo` | 6 | 10.5 s | 2.2, 7.2 and 1.1 s | 1.03 s, 14 MB | 48.5 s | 306 MB |
+
+Seconds of the planner and of Clang are processor time. Next to the build, the planner takes longer, because the compiles want the same cores: 4.9 s for `kwidgetsaddons` with 8 threads, 7.4 s with 4, and 12.1 s on the T480.
+
+**Where the Rust port pays off:**
+* **In what it needs to run.** That is the main reason: a compiler that Gentoo has as a package, no language that calls itself early pre-alpha, and no AVX2. The T440p and T480 have AVX2, and Blood can already build a planner without it (section 1), so for them it is about the first two.
+* **Hardly in time.** Without a record to check, Clang takes 96 to 98% of the processor time on the 9950X3D, about three quarters of it to build the PCHs. With one, as in every real build, it takes 84 to 96% on the T480, where checksums are most of the rest. If the planner itself took no time at all, `kwidgetsaddons` would save 0.22 of 61.2 s there. The port doesn't make comparisons cheaper either.
+* **Not in the checksums.** A record has those of Clang's own programs, 242 MB together. The T480's processor has no instructions for SHA-256 and takes 0.5 s for them, where the 9950X3D takes 0.1 s. `sha256sum` does that next to the search for headers, so another checksum would save less than that, and would need a new format.
+* **In very large packages,** but so far that is only `digikam`, which fails the comparison and may not use `hemod`. There the planner itself takes a third of the whole run and 400 MB, as much as the largest Clang, and Clang's part is 83 to 87%. In `plasma-workspace`, the largest package that may use it, 125 MB is no problem with 8 GB.
+* **More speed has to come from elsewhere:** from smaller PCHs, or from more of them where a package has many groups of files.
+
+**More PCHs than jobs: no clear gain.** The planner builds at most one PCH per job. The option `--pchs` sets another number, and the limit by memory still applies:
+
+| Package | Limits | PCHs | Compiles with a PCH | Compared with Clang alone |
+|---|---|---|---|---|
+| `baloo` | 4 threads, 8 GB | 4 (one per job), 6 | 63, 74 of 146 | 1.37x, 1.43x |
+| `kdeplasma-addons` | 4 threads, 8 GB | 4 (one per job), 6 | 30, 40 of 360 | 1.04x, 1.05x |
+| `plasma-workspace` | 4 threads, 8 GB | 4 (one per job), 14 | 66, 157 of 1,190 | 1.04x, 1.02x |
+| | again, with 14 before 4 | 4 (one per job), 14 | 66, 157 | 1.10x, 1.14x |
+| | 8 threads, 8 GB | 7 (at most one per job), 21 | 108, 186 | 1.04x, 1.06x |
+| `kate-addons`, may not use `hemod` | 4 threads, 8 GB | 4 (one per job), 8, 14 | 104, 137, 167 of 287 | 1.29x, 1.38x, 1.46x |
+| | 4 threads, 4 GB | 4 (one per job), 14 | 104, 167 | 1.30x, 1.46x |
+| | 8 threads, 8 GB | 8 (one per job), 14 | 137, 167 | 1.36x, 1.43x |
+
+* **Memory isn't what limits it.** Even with 4 GB, no build had to wait for memory.
+* **`kate-addons` gains clearly,** also with 4 threads without a warm-up round, but its files don't come out the same, so it may not use `hemod` (see [PACKAGES.md](PACKAGES.md)).
+* **Of the packages that may, only four ever get more than 4 PCHs:** `plasma-workspace` 21, `kwin` 7, `kdeplasma-addons` and `baloo` 6. `baloo` gains 4%. In `plasma-workspace` the result depends on the order of the builds. More PCHs also make every compile wait longer at the start: with 4 threads, the planner takes 16 s for 14 PCHs, and 6 s for 4.
+* **Decision: it stays at one PCH per job.** If more large packages pass the comparison later, the number of files in a group would be a better measure than the number of jobs ([#40](https://github.com/implicitF/hemod/issues/40)).
 
 * **Tasks:**
-  1. **Measure on target hardware first** ([#31](https://github.com/implicitF/hemod/issues/31)), on a real laptop or with the 9950X3D limited to it: 4 or 8 threads on 2 or 4 cores that share them, and 8 GB of memory. `-j8` alone isn't enough. Use the packages in [PACKAGES.md](PACKAGES.md), and record time and memory of the planner and of Clang separately.
-  2. **Count the comparison.** It takes at least two builds, so for a single computer `hemod` only pays off if the same version is built several times: about four for `kwidgetsaddons` with 8 jobs. Find out whether a fast computer can make the records for a slow one with the same packages and flags. So far they only fit the system they were made on.
-  3. **Check the limits for few jobs.** The planner builds at most one PCH per job. With 8 jobs instead of 32, `digikam` gets 482 compiles with a PCH instead of 1,046.
-  4. Decide from those results which small packages to skip ([#26](https://github.com/implicitF/hemod/issues/26)), and what the port should improve.
-  5. Port `hemod-plan` to Rust with the same index format, so the wrapper doesn't change.
-  6. Run both planners on every Milestone 4 package and compare their indexes.
+  1. **Done:** measure on a T480 and with 2 and 4 cores, the planner and Clang apart, and the limit of one PCH per job.
+  2. **Done as a design, tried with two packages:** records that a fast computer makes for a slow one (see "Records from Another Computer" in section 3).
+  3. **Before the port, because some of them change the formats:** close the gaps in the records ([#35](https://github.com/implicitF/hemod/issues/35) to [#39](https://github.com/implicitF/hemod/issues/39)).
+  4. Port `hemod-plan` to Rust with the same formats, so the wrapper doesn't change. It also makes the planner run, and build, on x86-64 processors older than Haswell (see "What It Needs to Run" in section 1).
+  5. Run both planners on every Milestone 4 package and compare their indexes.
+  6. Use `hemod` on a real system for a while, and measure an older laptop, such as a T440p.
 * **Exit Criteria:** results from target hardware, both planners give the same index, the Rust one needs less time and memory for large packages, and full KDE and LLVM updates complete with it.
 
 ---
@@ -439,3 +546,5 @@ From the offline guide in the toolchain, pinned to 0.0.26. "Ran" means a small t
 | Processes | `Process.run(std.sys.command(..))` and `run_status`. The test version always succeeds, so testing a failed Clang run needs a custom one. | ran |
 
 `verify.spec`, the model checker in the first version of this plan, isn't in the standard library and needs a download. It was meant for the daemon's concurrency. The planner has none that would need it.
+
+What Blood and its programs need from the computer is in "What It Needs to Run" in section 1.

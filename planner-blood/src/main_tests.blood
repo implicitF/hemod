@@ -84,7 +84,7 @@ fn rules() -> Vec<Rule> {
     ]
 }
 
-fn args() -> Args { Args { dir: "/shm/hemod-1", headers: "/t/headers", work: "/w", build_dir: ["/w/b"], jobs: 4, record: "", write_record: "", no_record: true, deps: "" } }
+fn args() -> Args { Args { dir: "/shm/hemod-1", headers: "/t/headers", work: "/w", build_dir: ["/w/b"], jobs: 4, pchs: 0, record: "", write_record: "", no_record: true, deps: "" } }
 fn writing() -> Args {
     let a = args()
     a.no_record = false

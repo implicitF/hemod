@@ -90,6 +90,7 @@ warn: hemod: the record of cat/pkg-1.0-r1 is stale, so it was built without prec
 warn: hemod:   a  *  b
 warn: hemod:   c
 warn: hemod: compare the package with hemod's tests/compare-package.sh --record, and copy the new record there."
+planner; printf '#!/bin/bash\necho "crash: SIGILL"; kill -ILL $$\n' > "$U/plan"; is "a planner that this processor can't run: the build goes on, and says why" "$(p) $(ls "$U/shm" | wc -l)" "info: hemod: crash: SIGILL 0"
 planner; mkdir "$U/t/hemod-headers"; touch "$U/t/hemod-headers/k.h"; is "stale or without a record after an attempt that had one: warns about its objects" "$(p | grep -c "earlier attempt")$(VERIFIED= p | grep -c "earlier attempt")" 11
 
 echo "ebuild runs"
