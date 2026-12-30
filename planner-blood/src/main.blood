@@ -508,7 +508,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
     let clean = test_pchs(a, ready)?
     let keep = Set.new<str>()
     let lines: Vec<str> = []
-    let planned = Set.new<str>()
+    let planned = Set.new<str>() // by object, because two targets can compile one source with the same flags
     for i in 0..ready.len() {
         let key = ready[i].group.key.clone()
         let there = try { std.sys.Fs.stat(std.path.join(a.dir, "$key.pch"))?.len } catch { std.sys.IoError { .. } => 0 }
@@ -540,6 +540,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
         }
         note(mut report.why, ready[i].lock.unused, if ready[i].lock.unused.is_empty() { 0 } else { ready[i].sources.len() })
     }
+    let count = planned.len()
     if !report.stale.is_empty() {
         report.pchs = 0
         report.bytes = 0
@@ -554,7 +555,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
         std.sys.Fs.write_atomic(a.write_record, std.bytes.of_str(now.render()).view_of())?
     }
     if !lines.is_empty() { publish(std.path.join(a.dir, "index"), std.bytes.of_str(render(lines)).view_of())? }
-    report.planned = lines.len()
+    report.planned = count
     report
 }
 

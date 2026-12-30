@@ -146,6 +146,16 @@ test "a whole plan" {
     }
 }
 
+test "a source that two targets compile with the same flags counts twice" {
+    let twice = with_rule("--batch", Rule { has: "/bin/hemod-key --batch", out: "K1\t/w/src/a.cpp\nK1\t/w/src/b.cpp\nK1\t/w/src/c.cpp\nK1\t/w/src/d.cpp\nK1\t/w/src/d.cpp\nK2\t/w/src/f.cpp\nK2\t/w/src/alone.cpp\n" })
+    provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(twice) } {
+        world()?
+        let r = plan(args())?
+        assert r.compiles == 7 && r.planned == 5
+        assert std.sys.Fs.read_text("/shm/hemod-1/index")? == "hemod-index-1\nK1\t/w/src/a.cpp\nK1\t/w/src/b.cpp\nK1\t/w/src/c.cpp\nK1\t/w/src/d.cpp\n"
+    }
+}
+
 /// The rules with one of them replaced.
 fn with_rule(has: str, new: Rule) -> Vec<Rule> {
     let all: Vec<Rule> = [new.clone()]
