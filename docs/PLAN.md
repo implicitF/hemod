@@ -123,6 +123,7 @@ Checked against Portage 3.0.83 ([#7](https://github.com/implicitF/hemod/issues/7
 
 | Line | What was compared |
 |---|---|
+| `used` | How many compiles really used a PCH, noted by a compiler put in between. It has to be as many as planned, or the comparison would prove nothing. |
 | `objects`, `installed` | Every object, library and installed file of a build with and without `hemod`, with the same fixed build date. A difference in only the build ID is counted separately, because it is just a checksum of the rest. |
 | `calls` | For each compile that got a PCH, what every function calls and refers to with and without it, taken before Clang optimizes. This finds [#2](https://github.com/implicitF/hemod/issues/2) even where the optimizer hides it: if a source's own function loses to one from a PCH header and both do the same, the object stays the same. |
 | `exports` | The dynamic symbols of every program and library, and which of them a library it uses exports too. The loader would use only one of the two. |
@@ -221,13 +222,14 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 | `kwidgetsaddons` 6.32.0 | 85 of 92 | 11.41 s | 6.88 s | **1.66x** |
 | `solid` 6.32.0 | 84 of 104 | 13.25 s | 8.97 s | **1.48x** |
 
-* **Output:** in 8 packages, every object and installed file was byte-identical without stripping anything, and nothing was compiled again while installing. Three of them (`exiv2`, `kconfig`, `kcoreaddons`) contain a few files that hold the build time, so those also differ between two builds with Clang alone.
+* **Output:** 8 packages that got a PCH were compared, with the same fixed build date (`SOURCE_DATE_EPOCH`) for both builds. In 7, every object and installed file was byte-identical without stripping anything, no function called anything else, and nothing was compiled again while installing. The eighth is `taglib`, see below. `exiv2` and `glibmm` came out identical too, but got no PCH.
 
 | Package | Compiles with a PCH |
 |---|---|
 | `kwidgetsaddons`, `solid` | 85 of 92, 84 of 104 |
 | `kcoreaddons`, `kconfig` | 40 of 60, 25 of 49 |
 | `kcodecs`, `karchive` | 11 of 35, 7 of 18 |
+| `abseil-cpp`, `taglib` (32 and 64 bit) | 18 of 312, 52 of 296 |
 | `exiv2`, `glibmm` | none |
 
 * **Where it doesn't help:** a package has to share many headers between files and keep macros out of the way. `exiv2`, `glibmm` and a 32 and 64 bit build of `harfbuzz` got no PCH at all, and `poppler` got one for 7 of 334 compiles.
