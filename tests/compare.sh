@@ -51,11 +51,14 @@ for n in key object id file backslash link mode missing random calls again both;
 result() { echo "$(cat "$W/$1/rc") $(ls "$W/$1/v/test-hemod" 2>/dev/null | wc -l)"; }
 noticed() { is "$1: fails, without a record" "$(result "$1")" "1 0"; has "... because of $1" "$(grep -A3 FAIL "$W/$1/log")" "$2"; }
 
-# Each build must only have the settings of its own variant.
-variants() ( W=$W/$1 E=$O/test-hemod/cmp/cmp-1.ebuild JOBS=2; mkdir -p "$W/tmp"; package_config; rm -rf "$C/etc/portage/package.env"
-	PE=$C/etc/portage/package.env; if [[ $1 == dir ]]; then mkdir "$PE"; PE+=/zz; else echo "# the user's own" > "$PE"; cp "$PE" "$C/package.env.orig"; fi
-	for v in clang hemod clang; do with $v clean compile 2>&1 | grep -o 'variant: .*' | sed "s#$BIN/##"; done | paste -sd' '; rm -rf "$(readlink "$SHM")" )
-for f in dir file; do is "package.env as a $f: hemod is only on for its own builds" "$(variants $f)" "variant: [] [clang] variant: [yes] [hemocc] variant: [] [clang]"; done
+# Each build must only have the settings of its own variant, even if this system has hemod on for the package.
+variants() ( W=$W/env-$1 E=$O/test-hemod/cmp/cmp-1.ebuild JOBS=2; mkdir -p "$W/tmp"; package_config; rm -rf "$C/etc/portage/package.env"
+	PE=$C/etc/portage/package.env own="=test-hemod/cmp-1 hemod-test.conf"
+	if [[ $1 == dir ]]; then mkdir "$PE"; echo "$own" > "$PE/own"; PE+=/zz; else echo "$own" > "$PE"; cp "$PE" "$C/package.env.orig"; fi
+	for v in clang hemod clang; do
+		with $v clean compile > "$W/log" 2>&1; grep -o 'variant: .*' "$W/log" | sed "s#$BIN/##"; ! hemod_ran "$W/log" || echo "and it ran"
+	done | paste -sd' '; rm -rf "$(readlink "$SHM")" )
+for f in dir file; do is "package.env as a $f: hemod is only on for its own builds" "$(variants $f)" "variant: [] [clang] variant: [yes] [hemocc] and it ran variant: [] [clang]"; done
 
 is "nothing wrong: passes, with a record" "$(result none)" "0 1"
 r=$(cat "$W/old/test-hemod/cmp-1.txt"); has "the record: compiles" "$r" $'plan       6 of 6 C++ compiles can use a PCH (PCHs: 1, '; has "the record: PCHs that were used" "$r" "used       by 6 compiles"

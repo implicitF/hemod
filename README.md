@@ -4,28 +4,44 @@ Faster C++ package builds on Gentoo, using precompiled headers that live only as
 
 Many C++ packages re-read the same Qt and standard library headers in every file. `hemod` compiles those headers once per package, keeps the result in RAM (`/dev/shm`), hands it to every matching compile, and deletes it when the phase ends.
 
+**It is meant for computers with 4 to 8 threads**, such as a ThinkPad T440p or T480, or a small virtual machine. There, compiling is what a build waits for, and reading the same headers again and again is a large part of it. A processor with many cores hides that cost.
+
 ## Status
 
-**It works in tests, but isn't ready for a real system.** The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
+**It works in tests, and is most useful with few jobs.** It has been tested in a virtual Gentoo system, not yet on a real one over a longer time. The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
 
 - **Done:** Milestone 0, a hand-made test to see whether the idea pays off.
 - **Done:** Milestone 1, the compiler wrapper and the Portage hooks.
 - **Done:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones. They are off by default, and only packages in an [allowlist](portage/hemod.allow) get them.
 - **Done:** Milestone 3, strict records. If anything has changed since a package was compared, it builds without precompiled headers.
-- **Next:** Milestone 4, many more packages, and tests in a virtual machine.
+- **Done:** Milestone 4, 271 packages looked at, 135 compared, 51 timed, and tests in a virtual machine.
+- **Next:** benchmarks on real computers with 4 to 8 threads, and then Milestone 5, a port of the planner to Rust.
 
 ## Results so far
 
-The whole compile phase, including everything `hemod` adds, with Clang 23 and 32 jobs on a Ryzen 9 9950X3D:
+Compile and install phases together, including everything `hemod` adds, with Clang 23. All of it was measured on one computer, a Ryzen 9 9950X3D that is used to develop and check `hemod`.
 
-| Package | Clang | With `hemod` | Speedup |
-|---|---|---|---|
-| `kde-frameworks/kwidgetsaddons` 6.32.0 | 10.98 s | 6.81 s | 1.61x |
-| `kde-frameworks/solid` 6.32.0 | 12.93 s | 8.83 s | 1.46x |
+**With 8 jobs**, the closest so far to the computers `hemod` is meant for:
 
-Eight packages that got precompiled headers were built with and without them. In seven, every object and installed file came out byte-identical. The eighth, `taglib`, shows why each package has to be checked: with the precompiled header, one of its functions calls a different operator.
+| Package | Files that share a PCH | Clang | With `hemod` | Speedup | With 32 jobs |
+|---|---|---|---|---|---|
+| `kwidgetsaddons` 6.32.0 | 85 of 92 | 21.8 s | 11.2 s | **1.95x** | 1.62x |
+| `solid` 6.32.0 | 84 of 104 | 23.4 s | 13.7 s | **1.71x** | 1.42x |
+| `kpeople` 6.32.0 | 27 of 40 | 9.7 s | 7.3 s | **1.34x** | 1.06x |
+| `kcoreaddons` 6.32.0-r1 | 40 of 60 | 12.7 s | 10.3 s | **1.23x** | 0.97x |
+| `kconfig` 6.32.0 | 25 of 49 | 12.6 s | 11.6 s | **1.09x** | 0.94x |
+| `kcodecs` 6.32.0 | 11 of 35 | 4.3 s | 4.6 s | 0.95x | 0.65x |
+| `karchive` 6.32.0 | 7 of 18 | 4.3 s | 5.0 s | 0.87x | 0.72x |
 
-These two packages suit the idea well. Others gain less or nothing: `exiv2`, `glibmm` and `harfbuzz` got no precompiled header at all. GCC, Gentoo's default compiler, hasn't been measured, and `hemod` only works with Clang.
+This is a fast processor with fewer jobs, not an old laptop. Slower cores, less cache and less memory can move these numbers either way, so measuring on real ones comes next.
+
+**With 32 jobs**, the baseline that every change is checked against, `hemod` has it hardest. Preparing the headers takes one to three seconds however many cores there are, and small packages are built by then. Of 51 packages that were timed and come out identical, 16 get at least 5% faster, most of them with 65 or more files that share a header. `kimageannotator` is the best with 1.66x. 21 get at least 5% slower.
+
+Half of the 271 packages that were looked at get no precompiled header at all, with any number of jobs, among them LLVM, Mesa and OpenCV.
+
+**It changes a few programs.** 135 packages were built with and without precompiled headers. 121 came out byte-identical. In `gwenview`, `kio`, `digikam` and `taglib`, a library changes, and ten more are left alone for other reasons. That is why nothing is turned on without a comparison.
+
+[docs/PACKAGES.md](docs/PACKAGES.md) has the result for every package. Earlier versions of this page gave 1.61x and 1.46x for `kwidgetsaddons` and `solid`. Those were measured with a mistake in the benchmark that made `hemod` look slightly better.
 
 ## How it works
 
@@ -57,7 +73,9 @@ So far `hemod` has only been used in a virtual Gentoo system, where `tests/vm.sh
    tests/compare-package.sh --record /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
    ```
 
-   If it passes, the record is in `verified/CATEGORY/PACKAGE-VERSION.txt`. If it doesn't, leave the package alone.
+   This takes at least as long as two builds, so it only pays off for a version that you build several times. With the 8-job times above, `kwidgetsaddons` has to be built four times to make up for it.
+
+   If it passes, the record is in `verified/CATEGORY/PACKAGE-VERSION.txt`. If it doesn't, leave the package alone. Then see whether it is any faster, with `bench/m4/bench.sh` and the same file: small packages often aren't.
 2. Install `hemod` to `/usr/local` with `make`, and then `make install` as root.
 3. Turn it on for that package, as root:
 
@@ -70,7 +88,7 @@ So far `hemod` has only been used in a virtual Gentoo system, where `tests/vm.sh
    cp verified/CATEGORY/PACKAGE-VERSION.txt /etc/portage/hemod.verified/CATEGORY/
    ```
 
-The build log then has a line such as `hemod: 85 of 92 C++ compiles can use a PCH`. This also builds the package with Clang instead of GCC. To turn `hemod` off again, remove the line from `package.env`. To remove it, first delete the `source` line from `bashrc`, and then run `make uninstall`.
+The build log then has a line such as `hemod: 85 of 92 C++ compiles can use a PCH`. This also builds the package with Clang instead of GCC. To turn `hemod` off again, remove the line from `package.env`. To remove it, first delete its lines from both `package.env` and `bashrc`, or those packages no longer find a compiler. Then run `make uninstall`.
 
 ## Why it needs care
 
@@ -100,10 +118,10 @@ tests/compare-package.sh FILE.ebuild   # a whole package, with and without hemod
 They need Gentoo, Clang, the package's build dependencies, and its source tarball already downloaded. They run as a normal user, install nothing and don't touch `/etc/portage`. Use an idle machine.
 
 ```sh
-bench/m2/bench.sh /var/db/repos/gentoo/kde-frameworks/kwidgetsaddons/kwidgetsaddons-6.32.0.ebuild
+bench/m4/bench.sh -v "gcc clang hemod" /var/db/repos/gentoo/kde-frameworks/kwidgetsaddons/kwidgetsaddons-6.32.0.ebuild
 ```
 
-The hand-made test from Milestone 0 is in `bench/m0`.
+`bench/m4` also has the scripts that look at many packages at once, and all raw results. The hand-made test from Milestone 0 is in `bench/m0`.
 
 ## How work happens here
 

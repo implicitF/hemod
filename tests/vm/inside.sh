@@ -15,17 +15,16 @@ WIDGETS=kde-frameworks/kwidgetsaddons-6.32.0 SOLID=kde-frameworks/solid-6.32.0 A
 export LC_ALL=C.UTF-8 NO_COLOR=1
 unset CC CXX
 
-# m LOG ATOM...: emerge from source, as a user would
 # Every compile that really uses a PCH is noted in $R/NAME.used, by a script that
 # hemocc++ runs instead of clang++.
 U=/tmp/hemod-used; mkdir -m 1777 $U
 cat > /usr/local/bin/clang++-noted <<'C'
 #!/bin/bash
+clang++ "$@" || exit # hemocc++ repeats it without the PCH
 [[ " $* " != *" -include-pch "* || " $* " == *".empty.cpp "* ]] || echo "$PWD" >> /tmp/hemod-used/$UID
-exec clang++ "$@"
 C
 chmod 755 /usr/local/bin/clang++-noted
-# With --jobs, the output of the builds is only in Portage's own logs, in $R/NAME.d
+# m NAME ATOM...: emerge from source, as a user would. With --jobs, the output of the builds is only in Portage's own logs, in $R/NAME.d
 m() { local log=$R/$1.log d=$R/$1.d; shift; mkdir -p "$d"; rm -f $U/*; chown portage:portage "$d"; PORTAGE_LOGDIR=$d emerge --oneshot --nodeps --quiet-build=n --color=n "${opts[@]}" "${@/#/=}" > "$log" 2>&1 < /dev/null; echo "$?" > "$log.rc"; cat $U/* > "${log%.log}.used" 2>/dev/null; }
 rc() { cat "$R/$1.log.rc"; }; log() { cat "$R/$1.log"; }
 said() { grep -rhoE 'hemod: [0-9]+ of [0-9]+ C\+\+ compiles can use a PCH' "$R/$1.d" | cut -d' ' -f2-4 | sort -u | paste -sd,; }
@@ -83,7 +82,7 @@ is "with its own records, three packages at once: they build" "$(rc on)" 0
 is "... with the PCHs of the records" "$(said on)" "$(planned $WIDGETS $SOLID $ABSEIL)"
 is "... and as many compiles really used one" "$(used on $WIDGETS $SOLID $ABSEIL)" "$(count $WIDGETS $SOLID $ABSEIL)"
 same "... and install exactly the same files" all $WIDGETS $SOLID $ABSEIL
-is "... no compile was repeated, no sandbox violation" "$(cat "$R"/on.log $(find "$R/on.d" -type f) | grep -ciE 'access violation|compiles failed with a PCH')" 0
+is "... no sandbox violation" "$(cat "$R"/on.log $(find "$R/on.d" -type f) | grep -ci 'access violation')" 0
 is "... nothing left in /dev/shm" "$(left)" 0
 
 # 3. A package that isn't in the list
@@ -127,6 +126,7 @@ mv $SHARE /root/share; use clang.conf; m gone $WIDGETS
 is "hemod's files are gone, bashrc still names them: other builds work" "$(rc gone)" 0
 mv /root/share $SHARE; use hemod.conf; mv /usr/local/bin/hemocc++ /root/; m nowrapper $WIDGETS; mv /root/hemocc++ /usr/local/bin/
 has "no hemocc++: stops with a clear message" "$(rc nowrapper) $(log nowrapper)" 'hemod is enabled for this package, but "hemocc++" can'
+is "no compile failed with a PCH and was repeated, in any of these builds" "$(find "$R" -path '*.d/*' -type f -exec cat {} + | grep -c 'failed with a PCH')" 0
 is "nothing left in /dev/shm at the end" "$(left)" 0
 dmesg --level=err,crit,alert,emerg > "$R/dmesg" 2>&1
 say "all checks were made"
