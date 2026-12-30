@@ -3,7 +3,7 @@
 # build made a record, then without one, which leaves out checking it.
 s=$W/stats; mkdir -p "$s/bin"
 clang -O2 -Wall -Wextra -o "$s/bin/stats" "$ROOT/bench/m5/stats.c" || exit 1
-for n in clang++ ninja sha256sum hemod-key; do ln -s stats "$s/bin/$n"; done # what the planner runs through PATH
+for n in clang++ ninja sha256sum; do ln -s stats "$s/bin/$n"; done # what the planner runs through PATH
 rm -rf "$B"; cp -a "$W/hemod" "$B"; dirs=(); while IFS= read -r d; do dirs+=(--build-dir "$d"); done < <(find "$B/work" -name build.ninja -type f -printf '%h\n')
 record=(--record "$C/verified/$CAT/$PF.txt"); [[ -e ${record[1]} ]] || record=(--no-record)
 for ((i = 0; i <= runs; i++)); do # the first one doesn't count

@@ -6,9 +6,9 @@ say() { echo "$*" >&3; echo "$*"; }
 trap 'say "$passed passed, $failed failed"; tar -C "$R" -cf /dev/vdb . ; sync' EXIT
 passed=0 failed=0
 is() { if [[ $2 == "$3" ]]; then passed=$((passed + 1)); say "  ok    $1"; else failed=$((failed + 1)); say "  FAIL  $1"; say "        expected: $3 | got: ${2:0:400}"; fi; }
-SHARE=/usr/local/share/hemod P=/etc/portage SMALL=games-engines/box2d-2.4.2-r1
+SHARE=/usr/local/share/hemod P=/etc/portage
 export LC_ALL=C.UTF-8 NO_COLOR=1; unset CC CXX
-mapfile -t packages < <(cd /root/records && printf '%s\n' */*.txt | sed 's/\.txt$//')
+mapfile -t packages < <(cd /root/records && printf '%s\n' */*.txt | sed 's/\.txt$//'); SMALL=${packages[0]}
 say "system: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-), $(nproc) threads, $(awk '/MemTotal/ { print int($2 / 1000000 + 0.5) }' /proc/meminfo) GB, $(portageq envvar CXXFLAGS), $(clang++ --version | head -1 | cut -d' ' -f1-3)"
 
 U=/tmp/hemod-used; mkdir -m 1777 $U # as in tests/vm/inside.sh: notes the compiles that really use a PCH
@@ -42,7 +42,7 @@ done
 
 # What a record must not survive, one change at a time
 refused() { local n=$1 why; m "$n" $SMALL; is "$2: builds, without a PCH" "$(cat "$R/$n.rc" "$R/$n.used" | paste -sd' ')" "0 0"; why=$(stale "$n"); say "        $why"; [[ $why != *"$3"* ]] || why=named; is "... and says why" "$why" named; }
-sed -i 's/-march=[a-z0-9]*/-march=native/' $P/make.conf; refused native "-march=native" "flags"; sed -i "s/-march=native/$(grep -o -m1 -e '-march=[a-z0-9]*' /root/make.conf)/" $P/make.conf
+sed -i 's/-march=[^ "]*/-march=native/' $P/make.conf; refused native "-march=native" "flags"; sed -i "s/-march=native/$(grep -o -m1 -e '-march=[^ "]*' /root/make.conf)/" $P/make.conf
 h=/usr/include/assert.h; cp -p $h /root/assert.h; echo '/* changed */' >> $h; refused header "another version of a system header" "assert.h"; cp -p /root/assert.h $h
 m again $SMALL; is "everything as before: PCHs again" "$(cat "$R/again.used")" "$(sed -n 's/^plan *\([0-9]*\) of .*/\1/p' "/root/records/$SMALL.txt")"
 is "nothing left in /dev/shm" "$(find /dev/shm -mindepth 1 -name 'hemod*' | wc -l)" 0

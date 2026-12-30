@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests records that this computer makes for a slower one: makes them in a copy of the
 # other one's system, then starts that system in a virtual machine with an older
-# processor, 2 cores with 4 threads and 8 GB, and builds the packages there. Runs as a
+# processor, 4 threads and 8 GB, and builds the packages there. Runs as a
 # normal user. Nothing is installed here, and /etc/portage isn't changed.
 #
 #     target.sh DIR       DIR has the system from "tests/target/build.sh DIR ..."
@@ -10,7 +10,7 @@
 # processor, set MARCH for build.sh, and CPU here, as in "qemu-system-x86_64 -cpu help".
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 D=$(readlink -f "$1") PACKAGES=${PACKAGES:-games-engines/box2d-2.4.2-r1 kde-frameworks/kwidgetsaddons-6.32.0}
-[[ -d $D/root/etc/portage && $EUID != 0 ]] || { echo "usage (as a normal user): target.sh DIR, after tests/target/build.sh DIR ..."; exit 1; }
+[[ -e $D/.hemod-target && -d $D/root/etc/portage && $EUID != 0 ]] || { echo "usage (as a normal user): target.sh DIR, after tests/target/build.sh DIR ..."; exit 1; }
 rm -rf "$D/records" "$D/sources"; mkdir "$D/sources"
 for p in $PACKAGES; do
 	f=$D/root/var/db/repos/gentoo/${p%/*}/*/${p#*/}.ebuild; f=$(echo $f)

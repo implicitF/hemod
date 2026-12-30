@@ -12,6 +12,8 @@
 #   own    Clang with the package's own precompiled headers, which Gentoo turns off (CMake)
 # JOBS sets the number of jobs, 32 by default. DIR is where the builds happen, /tmp by
 # default. With bench/m5/limited.sh in front, it all runs on fewer cores with less memory.
+# Then the defaults are one job per thread, and /var/tmp, because /tmp is often in RAM, and
+# would count as memory that the build needs.
 #
 # -p also runs the planner that often on its own, and shows how long each of its steps
 # takes, and what it needs itself compared with Clang. With -o, into RESULTS.planner.tsv.
@@ -24,12 +26,12 @@
 variants="clang hemod" ROUNDS=5 out= runs=0
 while getopts v:r:o:p: o; do case $o in v) variants=$OPTARG ;; r) ROUNDS=$OPTARG ;; o) out=$OPTARG ;; p) runs=$OPTARG ;; *) exit 1 ;; esac; done
 shift $((OPTIND - 1))
-E=$1 JOBS=${JOBS:-32}
+E=$1 JOBS=${JOBS:-$([[ $LIMITED ]] && nproc || echo 32)} DIR=${DIR:-$([[ $LIMITED ]] && echo /var/tmp || echo /tmp)}
 [[ " $variants " != *" hemod "* || " ${variants%%hemod*}" == *" clang "* ]] || { echo "hemod needs clang before it, for its record"; exit 1; }
 [[ -f $E && $EUID != 0 ]] || { echo "usage (as a normal user): bench.sh [-v VARIANTS] [-r ROUNDS] [-o RESULTS.tsv] [-p RUNS] FILE.ebuild"; exit 1; }
 make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
-W=$(mktemp -d "${DIR:-/tmp}/hemod-bench.XXXXXX") || exit 1
-trap 'chmod -R u+w "$W" 2>/dev/null; rm -rf "$(readlink "$W/shm")" "$W"' EXIT
+W=$(mktemp -d "$DIR/hemod-bench.XXXXXX") || exit 1
+trap '[[ ! $watcher ]] || kill "$watcher" 2>/dev/null; chmod -R u+w "$W" 2>/dev/null; rm -rf "$(readlink "$W/shm")" "$W"' EXIT
 package_config; mkdir "$W/tmp"
 printf 'CC="gcc"\nCXX="g++"\nHEMOD_ENABLE=""\n' > "$C/etc/portage/env/gcc-test.conf"
 printf 'CC="clang"\nCXX="clang++"\nHEMOD_ENABLE=""\nMYCMAKEARGS="-DCMAKE_DISABLE_PRECOMPILE_HEADERS=OFF -DENABLE_PCH=ON"\n' > "$C/etc/portage/env/own-test.conf"
@@ -40,7 +42,7 @@ done
 # How much memory a build needs, with its files in /dev/shm. Only under limited.sh, whose
 # control group has nothing else in it.
 memory_start() { [[ ! $LIMITED ]] || { "$ROOT/bench/m5/memory.py" > "$W/mem" & watcher=$!; }; }
-memory_end() { mem=-; [[ ! $LIMITED ]] || { kill "$watcher"; wait "$watcher"; mem=$(< "$W/mem"); }; }
+memory_end() { mem=-; [[ ! $LIMITED ]] || { kill "$watcher"; wait "$watcher"; watcher=; mem=$(< "$W/mem"); }; }
 # hemod's hooks wrap these two: ours run first before the compile, and last after it.
 sed -i "\$i pre_src_compile() { date +%s%N > '$W/start'; }; post_src_install() { date +%s%N > '$W/end'; }" "$C/etc/portage/bashrc"
 B=$W/tmp/portage/$CAT/$PF
@@ -58,7 +60,7 @@ declare -A failed; for ((i = 0; i <= ROUNDS; i++)); do
 		fi
 		load=$(cut -d' ' -f1 /proc/loadavg)
 		sync; memory_start
-		with "$v" compile install > "$W/log" 2>&1; memory_end; [[ -s $W/end ]] || fail "$v: build failed"
+		with "$v" compile install > "$W/log" 2>&1; rc=$?; memory_end; [[ $rc == 0 && -s $W/end ]] || fail "$v: build failed"
 		[[ $i$v != 0clang ]] || save_deps "$B"
 		if [[ $v == hemod* ]]; then # is this the time of what it says?
 			cp "$B/temp/hemod-plan.log" "$W/plan" || fail "hemod: its planner didn't run"
@@ -80,7 +82,7 @@ if [[ $variants ]]; then
 else echo "$CAT/$PF at -j$JOBS, only the planner"; fi
 for v in $variants; do
 	m=$(median "$W/$v.ms"); x=$(awk "BEGIN { printf \"%.2f\", $base / $m }")
-	mem=$(sort -n "$W/$v.mem" | tail -1)
+	[[ ! $LIMITED ]] || mem=$(awk '{ if ($1 > m) m = $1; if ($2 > w) w = $2 } END { print m + 0, w + 0 }' "$W/$v.mem")
 	printf '  %-6s %7s ms  %sx  (%s)%s\n' "$v" "$m" "$x" "$(sort -n "$W/$v.ms" | paste -sd' ')" "$([[ $mem == - ]] || echo "  at most ${mem% *} MB, waited ${mem#* } ms for memory")"
 	used=-; [[ $v != hemod* ]] || { used="$(cut -d' ' -f1-3 "$W/$v.plan" | head -1), ${failed[$v]} repeated"; echo "         $(head -1 "$W/$v.plan")$([[ ${failed[$v]} == 0 ]] || echo ", repeated without: ${failed[$v]}")"; }
 	[[ -z $out ]] || printf '%s\t%s\t%s\t%s\t%s\t%s%s\n' "$CAT/$PF" "$JOBS" "$v" "$m" "$used" "$(paste -sd' ' "$W/$v.ms")" "$([[ $mem == - ]] || printf '\t%s' "$mem")" >> "$out"

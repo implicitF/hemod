@@ -5,7 +5,8 @@
 #     record.sh ROOT OUT CATEGORY/PACKAGE-VERSION...
 #
 # ROOT is an exact copy of the other computer's /bin /etc /lib* /sbin /usr /var/db/pkg and
-# its package repositories, taken after its last update. The records go into
+# its package repositories, taken after its last update, and has the directories /dev /proc
+# /tmp /var/tmp /var/cache/distfiles, which can be empty. The records go into
 # OUT/CATEGORY/PACKAGE-VERSION.txt. They belong into /etc/portage/hemod.verified there.
 #
 # -march=native means another processor there than here. So the other computer has to
@@ -13,6 +14,7 @@
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 R=$(readlink -f "$1") OUT=$2; shift 2
 [[ $EUID != 0 && -d $R/etc/portage && $OUT && $# -gt 0 ]] || { echo "usage (as a normal user): record.sh ROOT OUT CATEGORY/PACKAGE-VERSION..."; exit 1; }
+for d in dev proc tmp var/tmp var/cache/distfiles; do [[ -d $R/$d ]] || { echo "record.sh: $R/$d is missing. An empty directory is enough"; exit 1; }; done
 dist=${DISTDIR:-/var/cache/distfiles}; mkdir -p "$OUT" || exit 1
 tmp=$(mktemp -d "${TMPDIR:-/var/tmp}/hemod-record.XXXXXX") || exit 1; trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT # on disk, because a large package needs much space
 in_copy() { bwrap --unshare-all --die-with-parent --uid 250 --gid 250 --clearenv --setenv HOME /tmp --setenv LC_ALL C.UTF-8 --ro-bind "$R" / --dev /dev --proc /proc \

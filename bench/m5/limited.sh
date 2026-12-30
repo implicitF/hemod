@@ -24,12 +24,14 @@ P
 if [[ -z $FIRST ]]; then
 	FIRST=0; for c in $(cpus $cpu/online); do (( $(kb "$c") < $(kb "$FIRST") )) && FIRST=$c; done
 fi
-list=(); for ((c = FIRST; c < FIRST + cores; c++)); do
-	[[ $(kb "$c") == "$(kb "$FIRST")" ]] || { echo "limited.sh: core $c has another L3 cache"; exit 1; }
-	mapfile -t -O ${#list[@]} list < <(cpus $cpu/cpu$c/topology/thread_siblings_list)
+l3=$cpu/cpu$FIRST/cache/index3/shared_cpu_list; [[ -e $l3 ]] || l3=$cpu/online
+list=() n=0; for c in $(cpus "$l3"); do # both threads of a core at once, however they are numbered
+	((n < cores && c >= FIRST)) && [[ " ${list[*]} " != *" $c "* ]] || continue
+	mapfile -t -O ${#list[@]} list < <(cpus $cpu/cpu$c/topology/thread_siblings_list); n=$((n + 1))
 done
+((n == cores)) || { echo "limited.sh: only $n cores share the L3 cache of processor $FIRST"; exit 1; }
 info=$(mktemp) || exit 1; trap 'rm -f "$info"' EXIT
 sed "s/^\(MemTotal\|MemFree\|MemAvailable\): .*/\1:       $((${memory%G} * 1024 * 1024)) kB/" /proc/meminfo > "$info"
-echo "limited to processors $(IFS=,; echo "${list[*]}"), $(kb "$FIRST") KB of L3 cache, $memory of memory" >&2
+echo "limited to processors $(IFS=,; echo "${list[*]}"), $(kb "$FIRST" 2>/dev/null || echo 0) KB of L3 cache, $memory of memory" >&2
 LIMITED=1 systemd-run --user --quiet --scope -p MemoryMax="$memory" -p MemorySwapMax=2G \
 	taskset -c "$(IFS=,; echo "${list[*]}")" bwrap --dev-bind / / --ro-bind "$info" /proc/meminfo "$@"
