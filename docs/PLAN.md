@@ -152,7 +152,7 @@ A comparison only says something about the exact input it was made with. In test
 * **Files that the build itself makes** aren't in it, because they may not exist yet when the planner runs. They follow from files that are, from the package's other sources, and from the programs that make them.
 * **A record fits one kind of system.** An update of Clang, GCC, glibc, the kernel headers or Qt makes it stale, and so does another processor with `-march=native`. The ones in `verified/` are examples of what was compared for this project. `tests/compare-package.sh --record` makes one for yours.
 * **A record has to be usable:** `tests/compare-package.sh` configures the package once more, without its fixed build date, and only keeps the record if that build would accept it. A package that writes the time into a header can't have one.
-* **Cost:** about 700 files for a Qt package take about 10 ms to check, and Clang's own files 0.1 s, next to the search for headers.
+* **Cost:** the check adds about 20 ms to the planner's 1.7 s for `kwidgetsaddons`, because it runs next to the search for headers. A stale record is noticed after 0.2 s, before any PCH is built.
 
 **Known gaps:**
 * **A new header can hide an old one.** If an update adds a header with the same name to a directory that Clang searches earlier, the compile reads that one, while the planner still finds the old file unchanged. For headers in a PCH it does notice, because Clang lists what it read. `__has_include` of a file that didn't exist is the same case. Checking this would mean searching for every include of every source again.
@@ -286,6 +286,17 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
   4. **`tests/compare-package.sh`** writes the record before its second build, so every comparison also tests the check.
 * **Decided against:** more rules in the planner for functions that call something else because of a PCH, as in `taglib` ([#2](https://github.com/implicitF/hemod/issues/2)). They would be guesses. The comparison finds the real cases, and the record makes sure that its result still holds.
 * **Exit Criteria:** any drift ends in a normal build with the same objects as Clang alone, a record is accepted in another directory and with other jobs, all earlier tests pass, and the eight packages are compared again.
+* **Result:** all met. The same seven packages are byte-identical, with no function calling anything else: `kwidgetsaddons`, `solid`, `kcoreaddons`, `kconfig`, `kcodecs`, `karchive`, and `abseil-cpp` for 32 and 64 bit. `taglib` still changes and gets no record. For each of them, a build configured at another time accepts the record. Median of 5 rounds with [`bench/m2/bench.sh`](../bench/m2/bench.sh), including the check:
+
+| Package | Clang | With `hemod` | Speedup |
+|---|---|---|---|
+| `kwidgetsaddons` 6.32.0 | 10.98 s | 6.81 s | **1.61x** |
+| `solid` 6.32.0 | 12.93 s | 8.83 s | **1.46x** |
+
+  With `hemod`, both take as long as in Milestone 2, or slightly less. Clang alone was faster this time.
+* **Tests:** `tests/plan.sh` changes one thing at a time in a small project, from a patched source to another build of Clang. Each time there must be no PCH, a reason, and the same objects as with Clang alone. `tests/portage.sh` and `tests/portage-root.sh` do the same through `ebuild` and `emerge`.
+* **Review:** it found that the first version could miss headers that only a compile reads (`zlib.h` in `karchive`) in packages that use CMake's `moc` support, because CMake's own steps name the same sources in Ninja's log. It also found that `-flto` could be added unnoticed. Both are fixed and have tests, and a separate script confirmed for two packages that the record has every file from Ninja's log except those the build makes.
+* **Not tested yet:** a real installed system, and a record made on one machine and used on another of the same kind.
 
 ---
 

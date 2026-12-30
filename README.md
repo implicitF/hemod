@@ -20,8 +20,8 @@ The whole compile phase, including everything `hemod` adds, with Clang 23 and 32
 
 | Package | Clang | With `hemod` | Speedup |
 |---|---|---|---|
-| `kde-frameworks/kwidgetsaddons` 6.32.0 | 11.41 s | 6.88 s | 1.66x |
-| `kde-frameworks/solid` 6.32.0 | 13.25 s | 8.97 s | 1.48x |
+| `kde-frameworks/kwidgetsaddons` 6.32.0 | 10.98 s | 6.81 s | 1.61x |
+| `kde-frameworks/solid` 6.32.0 | 12.93 s | 8.83 s | 1.46x |
 
 Eight packages that got precompiled headers were built with and without them. In seven, every object and installed file came out byte-identical. The eighth, `taglib`, shows why each package has to be checked: with the precompiled header, one of its functions calls a different operator.
 
