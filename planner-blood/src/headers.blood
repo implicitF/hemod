@@ -140,11 +140,14 @@ fn is_qt(name: str) -> bool {
 }
 
 /// Why this source shouldn't use the PCH made of these headers, or `.None`.
-pub fn Chosen.refuses(c: Chosen, headers: Set<str>) -> Option<str> {
+/// `files` is everything that the source's own headers lead to.
+pub fn Chosen.refuses(c: Chosen, headers: Set<str>, files: Vec<u64>, t: Tree) -> Option<str> {
     let shares = c.names.view_of().any { n => headers.contains(n) }
     if !shares { return .Some("shares no header with the PCH") }
     let has_qt = headers.items_view().any { n => is_qt(n) }
     if !c.qt_tag.is_empty() && !has_qt { return .Some("doesn't use Qt, but the PCH does") }
+    // A few of Qt's headers, such as <QtTypes>, don't lead to the tag.
+    if !c.qt_tag.is_empty() && !(files.view_of().any { f => t.paths[f] == c.qt_tag }) { return .Some("doesn't have Qt's version tag, but the PCH does") }
     .None
 }
 

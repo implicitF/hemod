@@ -211,7 +211,7 @@ fn settle(mut p: Plan, c: Chosen, t: Tree, mut why: Map<str, u64>) needs { std.s
         let hit = reached[i].view_of().any { n => clash[n] }
         if hit || !usable {
             note(mut why, "a project header sets a macro that the PCH's headers use", 1)
-        } else if c.refuses(s.headers) is .Some(reason) {
+        } else if c.refuses(s.headers, own[i], t) is .Some(reason) {
             note(mut why, reason, 1)
         } else if tests_foreign(p.project, reached[i], own[i], maybe[i], tests, sets) {
             note(mut why, "tests a macro that only the PCH's headers set", 1)
