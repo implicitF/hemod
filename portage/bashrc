@@ -65,6 +65,43 @@ _hemod_new_dir() {
 	return 1
 }
 
+# Start the planner on every Ninja build directory. It runs next to the first
+# build steps. Until it is done, hemocc++ waits on the lock it holds on
+# "planning", which the kernel frees however the planner ends. If it fails or
+# finds nothing, there is no index, and hemocc++ only runs Clang.
+# The planner isn't a child of this shell, because some eclasses wait for all of
+# those. It also keeps this shell's lock on the directory, so while it runs, no
+# sweep can remove the directory.
+_hemod_start_planner() {
+	local builds=() args=() file lock plan=${HEMOD_PLAN:-hemod-plan}
+	mapfile -d '' -t builds < <(find "${WORKDIR}" -name build.ninja -type f -print0 2>/dev/null)
+	((${#builds[@]})) || return 0
+	type -P "${plan}" >/dev/null || { ewarn "hemod: \"${plan}\" can't be found, building without it"; return 0; }
+	for file in "${builds[@]}"; do args+=(--build-dir "${file%/*}"); done
+	[[ " ${MAKEOPTS} " =~ [[:space:]](-j|--jobs[=[:space:]])[[:space:]]*([0-9]+)[[:space:]] ]] && args+=(--jobs "${BASH_REMATCH[2]}") || args+=(--jobs "$(nproc)")
+	mkdir "${HEMOD_DIR}/planning" && exec {lock}<"${HEMOD_DIR}/planning/." && flock -x "${lock}" || return 0
+	( "${plan}" --dir "${HEMOD_DIR}" --headers "${T}/hemod-headers" --work "${WORKDIR}" "${args[@]}" \
+		</dev/null >"${T}/hemod-plan.log" 2>&1 & )
+	exec {lock}<&-
+}
+
+# Wait for the planner, so that nothing writes to the directory while it is
+# removed. It only takes a moment: a planner still at work here means the build
+# ended early. Then say how it went. Only for the user the build runs as.
+_hemod_finish_planner() {
+	local dir=$1 lock line
+	[[ -d ${dir}/planning ]] && { exec {lock}<"${dir}/planning/."; } 2>/dev/null || return 0
+	flock -s -w 10 "${lock}"
+	exec {lock}<&-
+	[[ -O ${dir} && -O ${T}/hemod-plan.log ]] || return 0
+	read -r line < "${T}/hemod-plan.log" && einfo "hemod: ${line}"
+	if [[ -s ${dir}/failed ]]; then
+		cp -- "${dir}/failed" "${T}/hemod-failed.log"
+		ewarn "hemod: $(wc -l < "${T}/hemod-failed.log") compiles failed with a PCH, and were repeated without it."
+		ewarn "hemod: see ${T}/hemod-failed.log"
+	fi
+}
+
 hemod_setup() {
 	[[ ${HEMOD_ENABLE} == yes && -d ${T} ]] || return 0
 	hemod_cleanup # from an earlier attempt in the same build directory, or an earlier call
@@ -81,6 +118,7 @@ hemod_setup() {
 		# A stopped build often gets the signal twice. The second one must not
 		# end the commands hemod_cleanup runs.
 		[[ -n $(trap -p EXIT) ]] || trap 'trap "" HUP INT TERM; hemod_cleanup' EXIT
+		_hemod_start_planner
 	else
 		ewarn "hemod: setup failed, building without it"
 		_hemod_remove "${dir}"
@@ -98,7 +136,8 @@ hemod_cleanup() {
 	if [[ -n ${T} && -L ${T}/hemod ]]; then
 		dir=$(readlink "${T}/hemod")
 		if [[ -z ${dir} || -e ${dir} ]]; then
-			[[ $(stat -c %u -- "${T}/hemod") == "$(stat -c %u -- "${dir}" 2>/dev/null)" ]] && _hemod_remove "${dir}" ||
+			[[ $(stat -c %u -- "${T}/hemod") == "$(stat -c %u -- "${dir}" 2>/dev/null)" ]] && _hemod_ours "${dir}" &&
+				_hemod_finish_planner "${dir}" && _hemod_remove "${dir}" ||
 				ewarn "hemod: did not remove ${dir}"
 		fi
 		rm -f -- "${T}/hemod"

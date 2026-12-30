@@ -1,0 +1,125 @@
+#!/bin/bash
+# Tests hemod-plan and hemocc++ together on small Ninja projects, with the real
+# Clang. Needs clang, ninja and Blood. Takes about 15 seconds.
+. "$(dirname "$0")/lib.sh"
+export LC_ALL=C
+make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
+W=$(mktemp -d) && SHM=$(mktemp -d /dev/shm/hemodtest-XXXXXX) || exit 1
+trap 'rm -rf "$W" "$SHM"' EXIT; cd "$W" || exit 1
+unset HEMOD_DIR HEMOD_REAL_CC HEMOD_REAL_CXX; export CCACHE_DISABLE=1
+
+# A compiler that notes which sources got a PCH.
+mkdir log; cat > cxx <<C
+#!/bin/bash
+for a; do [[ \$a == *.cpp ]] && f=\${a##*/}; [[ \$a == -include-pch ]] && p=1; done
+[[ -z \$p || -z \$f ]] || touch "$W/log/\$f"
+exec clang++ "\$@"
+C
+chmod +x cxx; export HEMOD_REAL_CXX=$W/cxx # for the plan too: it is part of the key
+
+# project DIR FLAGS SOURCES...: a build.ninja that compiles them all
+project() {
+	local d=$1 flags=$2 s; shift 2; mkdir -p "$d/b"
+	{ printf 'cxx = %s\nrule cxx\n  command = $cxx %s -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n' "$BIN/hemocc++" "$flags"
+	  printf 'rule gen\n  command = sleep 0.2; echo "#define _GLIBCXX_ASSERTIONS 1" > ../gen.h; cp ../gen.h ../untold.h\nbuild ../gen.h: gen\n'
+	  for s; do printf 'build %s.o: cxx ../%s || ../gen.h\n' "${s%.cpp}" "$s"; done; } > "$d/b/build.ninja"
+}
+# plan DIR [OPTIONS]: plan it into $SHM/DIR
+plan() { local d=$1; shift; mkdir -p "$SHM/$d" "$W/$d/headers"; "$PLAN" --dir "$SHM/$d" --headers "$W/$d/headers" --work "$W/$d" --build-dir "$W/$d/b" -j 8 "$@" > "$W/$d/plan.log" 2>&1; }
+planned() { [[ -e $SHM/$1/index ]] && tail -n +2 "$SHM/$1/index" | cut -f2 | xargs -n1 basename | sort | tr '\n' ' '; }
+sums() { (cd "$1/b" && sha256sum *.o); }
+clean() { rm -f "$1"/b/*.o "$1"/b/.ninja_* "$1/gen.h" "$1/untold.h"; }
+build() { ninja -C "$1/b" -k 0 > "$1/log" 2>&1; }
+
+echo "one trap for each safety rule"
+mkdir one; cd one || exit 1
+for f in a b c d e; do printf '#include <vector>\n#include <string>\n#include <map>\n#include "own.h"\nint %s(std::vector<int> &v, std::map<int, std::string> &m) { m[1] = "x"; return v[2] + v.back() + own(); }\n' $f > $f.cpp; done
+printf '#pragma once\n#include <memory>\ninline int own() { return *std::make_unique<int>(3); }\n' > own.h
+body='int f(std::vector<int> &v) { return v[2]; }'
+# Each of these compiles to something else if the macro isn't seen by <vector>.
+printf '#define _GLIBCXX_ASSERTIONS 1\n#include <vector>\n%s\n' "$body" > macro.cpp
+printf '#include "config.h"\n#include <vector>\n%s\n' "$body" > config.cpp; echo '#define _GLIBCXX_ASSERTIONS 1' > config.h
+printf '#include "sets.h"\n#include <vector>\n%s\n' "$body" > header.cpp; echo '#define _GLIBCXX_ASSERTIONS 1' > sets.h
+printf '#include "gen.h"\n#include <vector>\n%s\n' "$body" > generated.cpp
+printf '#include "untold.h"\n#include <vector>\n%s\n' "$body" > untold.cpp
+printf '#define H "sets.h"\n#include H\n#include <vector>\n%s\n' "$body" > computed.cpp
+# These would see names that they don't include.
+printf '#ifdef NEVER\n#include <vector>\n#endif\n#if __has_include(<vector>) && defined _GLIBCXX_VECTOR\nint seen;\n#endif\nint none;\n' > unrelated.cpp
+printf 'namespace n {\n#include <stddef.h>\n}\nn::size_t braces;\n' > braces.cpp
+printf '#include <vector>\n#include <iostream>\n%s\n' "$body" > stream.cpp; for i in 1 2 3; do cp stream.cpp stream$i.cpp; done
+cd .. || exit 1
+traps="macro config header generated untold computed unrelated braces"
+project one "-O2" one/{a,b,c,d,e}.cpp $(for t in $traps; do echo one/$t.cpp; done) one/stream{,1,2,3}.cpp
+sed -i 's#\.\./one/#../#; s#^build one/#build #' one/b/build.ninja
+build one; is "without a plan: no PCH is used" "$(ls log | wc -l)" 0; sums one > ref; no "the traps matter: these objects would differ" cmp -s one/b/macro.o one/b/a.o
+clean one; yes "the plan succeeds" plan one
+is "only safe sources are in the index" "$(planned one)" "a.cpp b.cpp c.cpp d.cpp e.cpp stream.cpp stream1.cpp stream2.cpp stream3.cpp "
+no "<iostream> stays out of the PCH" grep -q iostream one/headers/*.h
+yes "the other common headers are in it" grep -q '<vector>' one/headers/*.h
+is "the index is read-only" "$(stat -c %a "$SHM/one/index")" 444
+is "nothing else is left in /dev/shm" "$(ls "$SHM/one" | sed 's/^[0-9a-f]*\.pch/PCH/' | tr '\n' ' ')" "PCH index "
+HEMOD_DIR=$SHM/one build one; is "each of them is compiled with the PCH" "$(ls log | tr '\n' ' ')" "$(planned one)"
+is "every object is the same as without hemod" "$(sums one | diff ref - | wc -l)" 0
+no "nothing had to be repeated" test -e "$SHM/one/failed"
+cp "$SHM/one/index" index1; clean one; build one; rm -rf "$SHM/one"; plan one
+yes "the same plan when the generated files already exist" cmp index1 "$SHM/one/index"
+rm -rf "$SHM/one"; is "deleting the PCHs doesn't make Ninja rebuild" "$(ninja -C one/b -n | tail -1)" "ninja: no work to do."
+# Each trap has to be real: with a hand-made index that lists it, the object changes or the compile is repeated.
+plan one; key=$(sed -n 2p "$SHM/one/index" | cut -f1); { echo hemod-index-1; for t in $traps; do printf '%s\t../%s.cpp\n' "$key" $t; done; } > forced; mv -f forced "$SHM/one/index"
+clean one; HEMOD_DIR=$SHM/one build one; differ=$(sums one | diff ref - | grep '^>' | awk '{print $3}'; cut -f1 "$SHM/one/failed" 2>/dev/null | xargs -rn1 basename)
+for t in $traps; do has "the trap works: $t" "$differ" "$t."; done
+
+echo "when things go wrong"
+copy() { cp -r one "$1"; clean "$1"; rm -rf "${W:?}/$1/headers" "$SHM/$1"; }
+same() { sums "$1" | diff ref - >/dev/null; }
+( copy bad; plan bad; for p in "$SHM"/bad/*.pch; do head -c 5000 "$p" > half; mv -f half "$p"; done; HEMOD_DIR=$SHM/bad build bad; echo $? > bad/rc ) &
+( copy gone; plan gone; rm "$SHM"/gone/*.pch; HEMOD_DIR=$SHM/gone build gone; echo $? > gone/rc ) &
+( copy changed; plan changed; cp changed/own.h changed/own2; sed -i 's/(3)/(4)/' changed/own.h; HEMOD_DIR=$SHM/changed build changed; echo $? > changed/rc ) &
+( copy inside; HEMOD_DIR=$SHM/inside; export HEMOD_DIR; mkdir -p "$SHM/inside/planning"; exec {l}<"$SHM/inside/planning/."; flock -x $l; plan inside; echo $? > inside/rc ) &
+( copy tools; mkdir tools/bin; ln -s "$(type -P clang++)" tools/bin/; "$PLAN" --dir "$SHM" --headers "$W" --work "$W" > tools/none 2>&1; echo $? > tools/rc
+  mkdir -p tools/headers "$SHM/tools"; PATH=$W/tools/bin "$PLAN" --dir "$SHM/tools" --headers "$W/tools/headers" --work "$W/tools" --build-dir "$W/tools/b" > tools/plan.log 2>&1; echo $? >> tools/rc ) &
+wait
+is "a damaged PCH: the build succeeds" "$(cat bad/rc)" 0; yes "a damaged PCH: same objects" same bad
+is "a damaged PCH: each repeated compile is noted, with Clang's error" "$(grep -c 'error: ' "$SHM/bad/failed")" 9
+is "a missing PCH: the build succeeds" "$(cat gone/rc)" 0; yes "a missing PCH: same objects" same gone
+is "a project header that changes after the plan: the build succeeds" "$(cat changed/rc)" 0
+is "a planner inside the build's own lock doesn't wait for itself" "$(cat inside/rc)" 0
+is "no build directory, or no ninja: an error, no crash" "$(tr '\n' ' ' < tools/rc)" "0 1 "
+
+echo "compile errors"
+copy err; echo 'int broken = "text";' >> err/a.cpp; plan err; HEMOD_DIR=$SHM/err build err
+is "an error in the source is shown once, and the rest is built" "$(grep -c 'error: cannot init' err/log) $(ls err/b/*.o | wc -l)" "1 16"
+printf '#warning look\n' >> err/b.cpp; rm -f log/*; HEMOD_DIR=$SHM/err build err; has "warnings are shown" "$(cat err/log)" "warning: look"; yes "... with the PCH" test -e log/b.cpp
+
+echo "the build doesn't wait longer than it has to"
+( # a planner that is slow
+	copy slow; mkdir -p "$SHM/slow/planning"; exec {l}<"$SHM/slow/planning/."; flock -x $l; rm -f log/*
+	( sleep 1; plan slow ) & exec {l}<&-; HEMOD_DIR=$SHM/slow build slow; wait; ls log | wc -l > slow/used )
+is "compiles wait for a slow planner" "$(cat slow/used)" 9; is "... without Ninja building them again later" "$(ninja -C slow/b -n | tail -1)" "ninja: no work to do."; yes "... and give the same objects" same slow
+( # a planner that is killed
+	copy killed; mkdir -p "$SHM/killed/planning"; exec {l}<"$SHM/killed/planning/."; flock -x $l
+	sleep 60 & p=$!; exec {l}<&-; ( sleep 0.5; kill -9 $p ) & HEMOD_DIR=$SHM/killed timeout 30 ninja -C killed/b > killed/log 2>&1; echo $? > killed/rc ) 2>/dev/null
+is "a killed planner frees the build" "$(cat killed/rc)" 0; yes "... with the same objects" same killed
+
+echo "a full /dev/shm"
+copy full; mkdir small
+cat > full.sh <<S
+mount -t tmpfs -o size=\$1 tmpfs small || exit 9
+"$PLAN" --dir "$W/small" --headers "$W/full/headers" --work "$W/full" --build-dir "$W/full/b" -j 8 > full/plan.log 2>&1; echo "\$? \$(ls small | wc -l)"
+HEMOD_DIR=$W/small ninja -C full/b > full/log 2>&1; echo \$?
+S
+for size in 4k 2m 16m; do
+	mkdir -p full/headers; clean full; rm -f log/*; [[ $size == 16m ]] && want="0 2 0 9" what="room for the PCH" || want="0 0 0 0" what="no PCH, nothing left, and the build works"
+	is "$size: $what" "$(unshare --map-root-user -m bash full.sh $size | tr '\n' ' ')$(ls log | wc -l)" "$want"; yes "$size: same objects" same full
+	[[ $size == 16m ]] || has "$size: says why" "$(cat full/plan.log)" "No space left on device"
+done
+
+echo "debug info"
+copy debug; sed -i "s/ -O2 / -O2 -g /" debug/b/build.ninja; plan debug
+is "no PCH with -g, because it would change the debug info" "$(planned debug)$(grep -c "makes debug info" debug/plan.log)" 1
+
+echo "several build directories"
+for d in x y; do mkdir -p "multi/$d"; cp one/{a,b,c,d,e}.cpp one/own.h "multi/$d/"; project "multi/$d" "-O2 $([[ $d == y ]] && echo -DY=1)" multi/$d/{a,b,c,d,e}.cpp; sed -i "s#\.\./multi/$d/#../#; s#^build multi/$d/#build #" "multi/$d/b/build.ninja"; done
+mkdir -p "$SHM/multi" multi/headers; "$PLAN" --dir "$SHM/multi" --headers "$W/multi/headers" --work "$W/multi" --build-dir "$W/multi/x/b" --build-dir "$W/multi/y/b" -j 8 > multi/log
+is "each set of flags gets its own PCH" "$(ls "$SHM"/multi/*.pch | wc -l) $(tail -n +2 "$SHM/multi/index" | wc -l)" "2 10"
+finish

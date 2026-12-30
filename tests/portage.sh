@@ -5,7 +5,7 @@
 # portage-root.sh covers emerge as root with userpriv and Portage's sandboxes.
 . "$(dirname "$0")/lib.sh"
 [[ $EUID != 0 ]] || { echo "run this as a normal user"; exit 1; }
-make -s -C "$ROOT/shim-c" || exit 1
+make -s -C "$ROOT/shim-c" && make -s -C "$ROOT/planner-blood" || exit 1
 W=$(mktemp -d /tmp/hemod-tests.XXXXXX) && SHM=$(mktemp -d /dev/shm/hemodtest-XXXXXX) || exit 1
 stop() { # stop builds that are still running before deleting their files
 	local pids; mapfile -t pids < <(cat "$W/pids" 2>/dev/null)
@@ -20,7 +20,7 @@ trap stop EXIT; trap 'exit 1' INT TERM HUP
 echo "hook functions"
 unit() { # unit CODE [USER_HOOKS]: runs code with the hooks loaded and Portage's helpers replaced
 	HEMOD_ENABLE=yes HEMOD_SHM_ROOT=$U/shm T=$U/t ${group} ${limit} bash -c '
-		register_die_hook() { :; }; ewarn() { echo "warn: $*"; }; die() { echo "die: $*"; exit 1; }
+		register_die_hook() { :; }; ewarn() { echo "warn: $*"; }; einfo() { echo "info: $*"; }; die() { echo "die: $*"; exit 1; }
 		eval "$3"; . "$1"; eval "$2"' _ "$ROOT/portage/bashrc" "$1" "${2-}" 2>&1
 }
 fresh() { U=$(mktemp -d "$W/unit.XXXX"); mkdir "$U/shm" "$U/t"; }
@@ -63,11 +63,13 @@ e() {
 		timeout 60 ebuild "$O/test-hemod/$p/$p-1.ebuild" "$@" > "$W/$n/log" 2>&1 &
 	echo $! >> "$W/pids"; wait $!; echo $? > "$W/$n/rc"
 }
-t() { echo "$W/$1/portage/test-hemod/on-1/temp"; }
+t() { echo "$W/$1/portage/test-hemod/${2:-on}-1/temp"; }
 started() { for _ in {1..300}; do [[ -e $(t "$1")/started ]] && return; sleep 0.1; done; return 1; }
 left() { ls "$SHM/$1" | wc -l; }
 e warm on clean # fill Portage's metadata cache once, so the parallel runs don't race for it
 e ok on clean install & e off off clean install & e own own clean install &
+e nin nin clean install & HEMODTEST=slowplan e slowplan nin clean install & HEMODTEST=badplan e badplan nin clean install & HEMODTEST=badpch e badpch nin clean install &
+HEMODTEST=slowplan-early e early nin clean compile &
 HEMODTEST=die e die on clean compile & HEMODTEST=subshell e subshell on clean compile & HEMODTEST=emake e emake on clean compile &
 HEMOD_REAL_CXX=missing-compiler e missing on clean compile &
 ( HEMODTEST=wait e term on clean compile & started term; kill -TERM "$(cat "$(t term)/pid")"; wait ) &
@@ -110,5 +112,26 @@ is "two builds at once: both succeed" "$(rc first) $(rc second)" "0 0"
 read -r a b < "$W/two.dirs"; yes "two builds at once: separate directories" test "$a" != "$b"
 is "two builds at once: the second leaves the first alone" "$(cat "$W/two.first" 2>/dev/null) $(cat "$W/two.during")" "alive 1"
 is "two builds at once: nothing left in /dev/shm" "$(left two)" 0
+
+echo "with the planner"
+objects() { (cd "$W/$1/portage/test-hemod/nin-1/image/usr/share/hemodtest" && sha256sum *.o); }
+is "Ninja package: succeeds" "$(rc nin)" 0
+has "Ninja package: has an index and a PCH" "$(log nin)" "after: KEY.pch index planning"
+has "Ninja package: says how it went" "$(log nin)" "hemod: 6 of 6 C++ compiles can use a PCH"
+has "Ninja package: src_install compiles nothing again" "$(log nin | tail -30)" "ninja: no work to do."
+has "Ninja package: the planner is not a child of the build's shell" "$(log nin)" "children=[]"
+for n in slowplan badplan badpch; do is "$n: succeeds, with the same objects" "$(rc $n) $(objects $n | diff <(objects nin) - | wc -l)" "0 0"; done
+has "a slow planner: the compiles wait for it" "$(log slowplan)" "after: KEY.pch index planning"
+has "a planner that fails: says so" "$(log badplan)" "hemod: hemod-plan: on purpose"
+has "PCHs that don't work: says so" "$(log badpch)" "hemod: 6 compiles failed with a PCH, and were repeated without it."
+is "PCHs that don't work: each is listed with its error" "$(grep -c "error: " "$(t badpch nin)/hemod-failed.log")" 6
+is "a build that ends while the planner runs: fails" "$(rc early)" 1
+sleep 0.2; for n in nin slowplan badplan badpch early; do is "$n: nothing left in /dev/shm" "$(left $n)" 0; done
+has "no planner: says so" "$(fresh; mkdir -p "$U/w/b"; touch "$U/w/b/build.ninja"; WORKDIR=$U/w HEMOD_PLAN=no-planner unit 'hemod_setup; echo "dir=[${HEMOD_DIR##*/}]"' | tr '\n' ' ')" 'warn: hemod: "no-planner" can'\''t be found, building without it dir=[hemod]'
+jobs_of() { fresh; mkdir -p "$U/w/b" "$U/w/c d"; touch "$U/w/b/build.ninja" "$U/w/c d/build.ninja"; printf '#!/bin/bash\necho "${@:7}"\n' > "$U/plan"; chmod +x "$U/plan"
+	MAKEOPTS=$1 WORKDIR=$U/w HEMOD_PLAN=$U/plan unit 'einfo() { :; }; hemod_setup; hemod_cleanup'; sed "s#$U/w#W#g" "$U/t/hemod-plan.log"; }
+has "every build directory is planned" "$(jobs_of -j3)" "--build-dir W/c d"
+for m in "-j3" "-l9 -j 3" "--jobs=3" "--jobs 3 -k"; do has "MAKEOPTS=\"$m\"" "$(jobs_of "$m")" "--jobs 3"; done
+has "MAKEOPTS without a number" "$(jobs_of "-j")" "--jobs $(nproc)"
 [[ $failed == 0 ]] || { mkdir -p "${HEMOD_TEST_LOGS:-/tmp/hemod-test-logs}"; for l in "$W"/*/log; do cp "$l" "${HEMOD_TEST_LOGS:-/tmp/hemod-test-logs}/$(basename "$(dirname "$l")").log"; done; echo "logs: ${HEMOD_TEST_LOGS:-/tmp/hemod-test-logs}"; }
 finish
