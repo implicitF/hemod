@@ -104,7 +104,7 @@ static bool is_cxx_file(const char *s)
 static bool only_macros(const char *list)
 {
 	for (; list; list = strchr(list + 1, ','))
-		if (!starts(list, ",-D") && !starts(list, ",-U"))
+		if ((!starts(list, ",-D") && !starts(list, ",-U")) || !list[3] || list[3] == ',')
 			return false;
 	return true;
 }
@@ -200,6 +200,10 @@ void hemod_key(int argc, char *const argv[], const char *cwd, struct hemod_key *
 		if (a[0] != '-') {
 			if (out->source || !is_cxx_file(a)) {
 				out->reason = out->source ? "more than one input file" : "not a C++ source file";
+				return;
+			}
+			if (strpbrk(a, "\t\n")) { /* the index and hemod-key's output are lines with tabs */
+				out->reason = "a tab or line break in the file name";
 				return;
 			}
 			out->source = a;

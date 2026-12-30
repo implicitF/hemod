@@ -36,8 +36,10 @@ _hemod_remove() {
 }
 
 # Remove directories whose build is gone. A live build holds a lock on its
-# "lock" file. The file only ever appears with the lock already held, so a free
-# lock means the build ended. The kernel frees it however the build ends.
+# directory, and the kernel frees it however the build ends. The build user can
+# put anything in these directories, so nothing inside them is opened. The "/."
+# makes opening fail for anything that isn't a directory, such as a pipe put in
+# its place, which would hang.
 # This also runs before pkg_setup, which is always root and so can remove what
 # builds of either user left.
 hemod_sweep() {
@@ -45,14 +47,22 @@ hemod_sweep() {
 	local dir fd
 	for dir in "${HEMOD_SHM_ROOT:-/dev/shm}"/hemod-????????; do
 		_hemod_ours "${dir}" || continue
-		if [[ -f ${dir}/lock ]]; then
-			{ exec {fd}<"${dir}/lock"; } 2>/dev/null || continue
-			flock -n -x "${fd}" && _hemod_remove "${dir}"
-			exec {fd}<&-
-		elif [[ -n $(find "${dir}" -maxdepth 0 -mmin +10 2>/dev/null) ]]; then
-			_hemod_remove "${dir}" # died between mktemp and taking its lock
-		fi
+		{ exec {fd}<"${dir}/."; } 2>/dev/null || continue
+		flock -n -x "${fd}" && _hemod_remove "${dir}"
+		exec {fd}<&-
 	done
+}
+
+# Make a directory in /dev/shm and lock it. This shell holds the lock until the
+# compile phase ends. Another build's sweep can remove the directory just before
+# it is locked, so check that it is still there, and try again if not.
+_hemod_new_dir() {
+	local _
+	for _ in 1 2 3; do
+		dir=$(mktemp -d "${HEMOD_SHM_ROOT:-/dev/shm}/hemod-XXXXXXXX") || break
+		{ exec {_HEMOD_LOCK}<"${dir}/."; } 2>/dev/null && flock -n -s "${_HEMOD_LOCK}" && [[ -d ${dir} ]] && return 0
+	done
+	return 1
 }
 
 hemod_setup() {
@@ -61,11 +71,8 @@ hemod_setup() {
 	hemod_sweep
 
 	local dir
-	dir=$(mktemp -d "${HEMOD_SHM_ROOT:-/dev/shm}/hemod-XXXXXXXX") || { ewarn "hemod: no directory in /dev/shm, building without it"; return 0; }
-	# Held by this shell until the compile phase ends. The rename makes the
-	# file visible only once it is locked.
-	if { exec {_HEMOD_LOCK}>"${dir}/lock.new"; } 2>/dev/null && flock -n -s "${_HEMOD_LOCK}" &&
-		mv "${dir}/lock.new" "${dir}/lock" && ln -s "${dir}" "${T}/hemod" && mkdir -p "${T}/hemod-headers"; then
+	_hemod_new_dir || { ewarn "hemod: no directory in /dev/shm, building without it"; return 0; }
+	if ln -sT "${dir}" "${T}/hemod" && [[ ! -L ${T}/hemod-headers ]] && mkdir -p "${T}/hemod-headers"; then
 		# Umbrella headers go in hemod-headers, which outlives the compile phase.
 		# In /dev/shm, deleting them would make src_install compile everything again.
 		export HEMOD_DIR="${T}/hemod"
@@ -84,15 +91,19 @@ hemod_setup() {
 
 # Runs after src_compile, when the phase's shell exits, and as a die hook.
 # Portage may run the die hook in a new process that has none of our variables,
-# so the link in ${T} is what counts.
+# so the link in ${T} is what counts. The build user can change that link, so it
+# only counts for a directory with the same owner.
 hemod_cleanup() {
 	local dir
 	if [[ -n ${T} && -L ${T}/hemod ]]; then
 		dir=$(readlink "${T}/hemod")
-		[[ -n ${dir} && ! -e ${dir} ]] || _hemod_remove "${dir}" || ewarn "hemod: did not remove ${dir}"
+		if [[ -z ${dir} || -e ${dir} ]]; then
+			[[ $(stat -c %u -- "${T}/hemod") == "$(stat -c %u -- "${dir}" 2>/dev/null)" ]] && _hemod_remove "${dir}" ||
+				ewarn "hemod: did not remove ${dir}"
+		fi
 		rm -f -- "${T}/hemod"
 	fi
-	[[ -z ${_HEMOD_LOCK} ]] || { exec {_HEMOD_LOCK}>&-; } 2>/dev/null
+	[[ -z ${_HEMOD_LOCK} ]] || { exec {_HEMOD_LOCK}<&-; } 2>/dev/null
 	unset HEMOD_DIR _HEMOD_LOCK
 	return 0
 }

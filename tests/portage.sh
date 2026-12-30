@@ -19,17 +19,20 @@ trap stop EXIT; trap 'exit 1' INT TERM HUP
 
 echo "hook functions"
 unit() { # unit CODE [USER_HOOKS]: runs code with the hooks loaded and Portage's helpers replaced
-	HEMOD_ENABLE=yes HEMOD_SHM_ROOT=$U/shm T=$U/t ${group} bash -c '
+	HEMOD_ENABLE=yes HEMOD_SHM_ROOT=$U/shm T=$U/t ${group} ${limit} bash -c '
 		register_die_hook() { :; }; ewarn() { echo "warn: $*"; }; die() { echo "die: $*"; exit 1; }
 		eval "$3"; . "$1"; eval "$2"' _ "$ROOT/portage/bashrc" "$1" "${2-}" 2>&1
 }
 fresh() { U=$(mktemp -d "$W/unit.XXXX"); mkdir "$U/shm" "$U/t"; }
 fresh; unit 'hemod_setup; kill -9 $$' >/dev/null 2>&1; n=$(ls "$U/shm" | wc -l); unit 'hemod_setup; ls "$HEMOD_SHM_ROOT" | wc -l; hemod_cleanup' > "$U/out"
 is "a killed build leaves a directory, and the next one removes it" "$n $(cat "$U/out") $(ls "$U/shm" | wc -l)" "1 1 0"
-fresh; mkdir "$U/other"; touch "$U/other/keep"; touch "$U/other/lock"; touch -d '1 hour ago' "$U/other"; ln -s "$U/other" "$U/shm/hemod-linkABCD"
-mkdir "$U/shm/hemod-m0-someoneelse" "$U/shm/hemod-newABCDE"; touch -d '1 hour ago' "$U/shm/hemod-m0-someoneelse"
-unit 'hemod_setup; hemod_cleanup'; is "sweep leaves links, other names and brand-new directories alone" "$(ls -m "$U/other") $(ls -m "$U/shm")" "keep, lock hemod-linkABCD, hemod-m0-someoneelse, hemod-newABCDE"
-touch -d '1 hour ago' "$U/shm/hemod-newABCDE"; unit 'hemod_setup; hemod_cleanup'; no "sweep removes an old directory that never got a lock" test -e "$U/shm/hemod-newABCDE"
+fresh; mkdir "$U/other" "$U/shm/hemod-m0-someoneelse" "$U/shm/hemod-unlocked"; touch "$U/other/keep"; ln -s "$U/other" "$U/shm/hemod-linkABCD"
+unit 'hemod_setup; hemod_cleanup'; is "sweep removes unlocked directories, but no links or other names" "$(ls -m "$U/other") $(ls -m "$U/shm")" "keep hemod-linkABCD, hemod-m0-someoneelse"
+fresh; mkfifo "$U/shm/hemod-pipeABCD"; is "a pipe in place of a directory can't hang the sweep" "$(limit="timeout 5" unit '_hemod_ours() { return 0; }; hemod_sweep; echo done')" "done" # as if swapped after the check
+fresh; is "setup tries again if a sweep was faster than its lock" "$(unit 'mktemp() { local d=$(command mktemp "$@"); [[ -e $T/once ]] || { touch "$T/once"; rmdir "$d"; }; echo "$d"; }
+	hemod_setup; ls "$HEMOD_SHM_ROOT" | wc -l; exec {x}<"$HEMOD_DIR/."; flock -n -x $x || echo locked')" $'1\nlocked'
+fresh; mkdir "$U/t/hemod"; out=$(unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"'); is "a directory in place of the link: goes on without hemod" "$(tail -1 <<<"$out") $(ls "$U/shm" "$U/t/hemod" | grep -c hemod-........$)" "dir=[] 0"
+fresh; mkdir "$U/other"; ln -s "$U/other" "$U/t/hemod-headers"; is "a link in place of hemod-headers: goes on without hemod" "$(unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"' | tail -1) $(ls "$U/shm" | wc -l)" "dir=[] 0"
 for d in "$W/hemod-elsewher" shm/precious shm/hemod-toolongname; do # outside the root, and two wrong names
 	fresh; [[ $d == /* ]] || d=$U/$d; mkdir "$d"; touch "$d/keep"; ln -s "$d" "$U/t/hemod"; out=$(unit hemod_cleanup)
 	is "cleanup won't delete a directory that isn't ours: ${d##*/}" "$(ls "$d") ${out%%:*}" "keep warn"
@@ -44,7 +47,6 @@ twice() { # prints how many directories are left
 	kill -TERM -- "-$p"; sleep 0.001; kill -TERM -- "-$p"; wait; ls "$U/shm" | wc -l
 }
 is "a second stop signal doesn't interrupt the cleanup" "$(for _ in {1..10}; do twice 2>/dev/null & done | sort | uniq -c | tr -s ' ')" " 10 0"
-fresh; is "the lock file never appears unlocked" "$(unit 'flock() { ls "$HEMOD_SHM_ROOT"/hemod-*; command flock "$@"; }; hemod_setup; ls "$T/hemod/"')" $'lock.new\nlock'
 fresh; is "a trap that was already there is kept" "$(unit 'trap "echo theirs" EXIT; hemod_setup')" theirs
 fresh; is "a user's hook runs first, so it can set the compiler" "$(HEMOD_REAL_CXX=missing PATH=$BIN:$PATH unit pre_src_configure 'pre_src_configure() { HEMOD_REAL_CXX=clang++; }')" ""
 fresh; is "a user's hook that only mentions hemod is still wrapped" "$(unit 'pre_src_compile; ls "$HEMOD_SHM_ROOT" | wc -l' 'pre_src_compile() { echo "before hemod_setup"; }')" $'before hemod_setup\n1'
@@ -78,7 +80,7 @@ HEMOD_REAL_CXX=missing-compiler e missing on clean compile &
 	pkill -TERM -s "$(cat "$W/stop.sid")"; wait; for _ in {1..30}; do [[ $(left stop) == 0 ]] && break; sleep 0.1; done; left stop > "$W/stop.left" ) 2>/dev/null &
 ( # two builds at once, sharing /dev/shm
 	share=two; HEMODTEST=wait e first on clean compile & started first; a=$(cat "$(t first)/target")
-	share=two e second on clean compile; [[ -e $a/lock ]] && echo alive > "$W/two.first"; echo "$a $(cat "$(t second)/target")" > "$W/two.dirs"
+	share=two e second on clean compile; [[ -d $a ]] && echo alive > "$W/two.first"; echo "$a $(cat "$(t second)/target")" > "$W/two.dirs"
 	left two > "$W/two.during"; touch "$(t first)/go"; wait ) &
 wait
 log() { cat "$W/$1/log"; }; rc() { cat "$W/$1/rc"; }

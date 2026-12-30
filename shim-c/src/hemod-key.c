@@ -34,9 +34,13 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	hemod_key(argc - i, argv + i, cwd, &k);
-	if (k.reason)
-		printf("-\t%s%s%s\n", k.reason, k.option ? ": " : "", k.option ? k.option : "");
-	else
+	if (k.reason) {
+		printf("-\t%s%s", k.reason, k.option ? ": " : "");
+		for (const char *c = k.option; c && *c; c++)
+			putchar((unsigned char)*c < ' ' ? '?' : *c); /* always one line */
+		putchar('\n');
+	} else {
 		printf("%s\t%s\n", k.key, k.source);
+	}
 	return ferror(stdout) || fflush(stdout) ? 2 : 0;
 }

@@ -60,5 +60,12 @@ for s in INT TERM; do is "emerge stopped by SIG$s: nothing left in /dev/shm" "$(
 is "emerge killed: the next one removes what it left" "$(cat "$W/same.left") $(rc same-next) $(left same)" "1 0 0"
 is "emerge killed, next build compiles as root: removed" "$(cat "$W/toroot.left") $(rc toroot-next) $(left toroot)" "1 0 0"
 is "build as root killed, next build compiles as Portage's user: removed" "$(cat "$W/touser.left") $(rc touser-next) $(left touser)" "1 0 0"
+# The build user can point the link at any directory, and root runs the cleanup.
+mkdir -p "$W/u" /dev/shm/hemod-ofROOT00 /dev/shm/hemod-ofBUILD0; chown portage "$W/u" /dev/shm/hemod-ofBUILD0
+for d in hemod-ofROOT00 hemod-ofBUILD0; do
+	ln -sfT "/dev/shm/$d" "$W/u/hemod"; chown -h portage "$W/u/hemod"
+	T=$W/u HEMOD_ENABLE=yes bash -c 'register_die_hook() { :; }; ewarn() { :; }; . "$1"; hemod_cleanup' _ "$ROOT/portage/bashrc"
+done
+is "root's cleanup follows the build user's link only to that user's directory" "$(cd /dev/shm; echo hemod-of*)" "hemod-ofROOT00"
 [[ $failed == 0 ]] || for l in "$W"/*/log; do echo "--- $l"; tail -15 "$l"; done
 finish

@@ -108,7 +108,7 @@ refused "an option is missing its value" hemocc++ -c x.cpp -o
 refused "an option is missing its value" hemocc++ -c x.cpp -D
 # Anything not on the list, including every known way around the safety rules.
 for o in -E -S -M -MM -x - -- -### -emit-llvm -emit-ast --preprocess --assemble --precompile --analyze -Wp,-E \
-	-include -includeconf.h --include=conf.h -imacros -Wp,-include,conf.h -Wp,-DA,-include,conf.h -Wp,-imacros,conf.h \
+	-include -includeconf.h --include=conf.h -imacros -Wp,-include,conf.h -Wp,-DA,-include,conf.h -Wp,-D -Wp,-DA,-U -Wp,-imacros,conf.h \
 	-include-pch -emit-pch -fpch-codegen -Xclang -Xclang=-include --config=p.cfg --config-user-dir=x --no-default-config -mcpu=help -mtune=help -frounding-math -ftrapping-math \
 	-fmodules -fmodule-file=x -fcxx-modules -fprebuilt-module-path=. -fsyntax-only -fplugin=x.so -fsanitize-ignorelist=x \
 	-fprofile-use=x -save-temps --save-temps -save-temps=obj -no-integrated-cpp -mllvm -ObjC++ -ox.o -MFx.d -B/x --made-up; do
@@ -117,6 +117,9 @@ done
 for o in @x.modmap "-o @x" "-MF @x" "-MT @x" "-I @x" "-D @x" -I@x -D@x --sysroot=@x; do
 	is "refused: $o" "$(key hemocc++ -O2 $o -c x.cpp)" "-"$'\t'"reads options from a file: ${o##* }"
 done
+is "refused: a line break in the file name" "$(key hemocc++ -c $'x\n0000\ty.cpp')" "-"$'\t'"a tab or line break in the file name"
+is "refused: a tab in the file name" "$(key hemocc++ -c $'x\ty.cpp')" "-"$'\t'"a tab or line break in the file name"
+is "a line break in an option still gives one line" "$(key hemocc++ $'-fbad\nKEY\tevil.cpp' -c t.cpp)" "-"$'\t'"has an option hemod doesn't know to be safe: -fbad?KEY?evil.cpp"
 is "refused: CCC_OVERRIDE_OPTIONS" "$(CCC_OVERRIDE_OPTIONS='+-DX' key hemocc++ -c x.cpp)" "-"$'\t'"CCC_OVERRIDE_OPTIONS is set"
 accepted() { local r; r=$(key "$@"); if [[ $r == ????????????????????????????????????????????????????????????????$'\t'* ]]; then ok "accepted: ${*:0:60}"; else bad "accepted: $*" "$r"; fi; }
 # The real flags of kde-frameworks/kwidgetsaddons on this kind of system.
