@@ -1,0 +1,226 @@
+namespace hemod_plan
+
+/// What a fake program does when its command line contains `has`.
+struct Rule {
+    has: str,
+    code: u8 = 0,
+    out: str = "",
+    err: str = "",
+    /// Bytes to write to the file named by the last argument, as Clang does.
+    writes: u64 = 0,
+}
+
+service Log { fn calls() -> Vec<str>; }
+
+layer Runner.Fake(move rules: Vec<Rule>): Runner, Log needs { std.sys.Fs } {
+    let log: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>(Vec.new())
+
+    fn run(req: Req) -> Res fails { std.sys.IoError } { answer_one(rules, log, req)? }
+    fn run_all(reqs: Vec<Req>, jobs: u64) -> Vec<Res> fails { std.sys.IoError } {
+        let all: Vec<Res> = []
+        for r in reqs { all.push(answer_one(rules, log, r)?) }
+        all
+    }
+    fn calls() -> Vec<str> { std.sync.Shared.with_mutex(log) { v => v.clone() } }
+}
+
+fn answer_one(rules: Vec<Rule>, log: std.sync.Shared<std.sync.Mutex<Vec<str>>>, req: Req) -> Res needs { std.sys.Fs } fails { std.sys.IoError } {
+    let line = std.text.join(req.argv, " ")
+    std.sync.Shared.with_mutex(log) { mut v => v.push("${req.cwd}: $line") }
+    for r in rules {
+        if !line.contains(r.has) { continue }
+        let code = r.code
+        if r.writes > 0 {
+            // A full or broken disk makes Clang fail, and may leave part of the file.
+            try { std.sys.Fs.write(req.argv[req.argv.len() - 1], Vec.filled<u8>(r.writes, 7u8))? } catch {
+                std.sys.IoError { .. } => { code = 1u8 },
+            }
+        }
+        return Res { exit: .Code { code }, out: std.bytes.of_str(r.out), err: std.bytes.of_str(r.err) }
+    }
+    fail std.sys.io(std.sys.IoKind.NotFound, req.argv[0])
+}
+
+const PCH_SIZE: u64 = 3000
+
+fn command(name: str) -> str { "{\"directory\": \"/w/b\", \"command\": \"/bin/hemocc++ -O2 -I/w/src -o $name.o -c /w/src/$name.cpp\"}" }
+
+/// Six sources with one key, and one that has its own.
+fn rules() -> Vec<Rule> {
+    let names: [str; 7] = ["a", "b", "c", "d", "e", "f", "alone"]
+    let db: Vec<str> = [command(n) for n in names]
+    let keys: Vec<str> = ["${if n == "alone" { "K2" } else { "K1" }}\t/w/src/$n.cpp" for n in names]
+    [
+        Rule { has: "ninja -t compdb", out: "[${std.text.join(db, ",")}]" },
+        Rule { has: "ninja -t targets all", out: "a.o: CXX\n" },
+        Rule { has: "/bin/hemod-key --batch", out: "${std.text.join(keys, "\n")}\n" },
+        Rule { has: "/bin/hemod-key --flags", out: "-O2\0-I/w/src\0" },
+        Rule { has: "-fshow-skipped-includes", err: ". /i/QList\n.. /i/q.h\n. /i/QString\n.. /i/q.h\n" },
+        Rule { has: "-E -P", out: "\n" },
+        Rule { has: "touch -d @1 -- /t/headers/K1.h" },
+        Rule { has: "-fno-pch-timestamp", writes: PCH_SIZE },
+    ]
+}
+
+fn args() -> Args { Args { dir: "/shm/hemod-1", headers: "/t/headers", work: "/w", build_dir: ["/w/b"], jobs: 4 } }
+
+fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+/// The files the planner expects. 64 GB of memory.
+fn world() needs { std.sys.Fs } fails { std.sys.IoError } {
+    for d in ["/shm/hemod-1", "/t/headers", "/w/b", "/w/src", "/i", "/proc"] { std.sys.Fs.make_dir_all(d)? }
+    put("/proc/meminfo", "MemTotal:       64000000 kB\nMemFree: 1 kB\n")?
+    put("/i/QList", "#include \"q.h\"\n")?
+    put("/i/QString", "#include \"q.h\"\n")?
+    put("/i/q.h", "#ifdef MARK\n#endif\n")?
+    for n in ["a", "b", "c", "d", "e", "f", "alone"] { put("/w/src/$n.cpp", "#include <QList>\n#include <QString>\n")? }
+    put("/w/src/clash.h", "#define MARK\n")?
+}
+
+/// The files in the PCH directory, with their sizes.
+fn listed() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<str> = []
+    for f in std.sys.Fs.list("/shm/hemod-1")? { all.push("${f.name}:${std.sys.Fs.stat("/shm/hemod-1/${f.name}")?.len}") }
+    std.text.join(all, " ")
+}
+
+test "a whole plan" {
+    provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(rules()) } {
+        world()?
+        put("/w/src/f.cpp", "#include \"clash.h\"\n#include <QList>\n")?
+        let r = plan(args())?
+        assert r.compiles == 7 && r.planned == 5 && r.pchs == 1 && r.bytes == PCH_SIZE
+        assert why_text(r.why) == "1 a project header sets a macro that the PCH's headers use, 1 too few similar compiles"
+        assert std.sys.Fs.read_text("/shm/hemod-1/index")? == "hemod-index-1\nK1\t/w/src/a.cpp\nK1\t/w/src/b.cpp\nK1\t/w/src/c.cpp\nK1\t/w/src/d.cpp\nK1\t/w/src/e.cpp\n"
+        assert listed()? == "K1.pch:$PCH_SIZE index:94"
+        // The umbrella header has to outlive the PCH directory. The probes are gone.
+        assert std.sys.Fs.read_text("/t/headers/K1.h")? == "#include <QList>\n#include <QString>\n"
+        assert std.sys.Fs.list("/t/headers")?.len() == 1
+        let calls = Log.calls()
+        assert calls[0] == "/w/b: ninja -t compdb"
+        assert calls[calls.len() - 1] == "/w/b: /bin/hemocc++ -O2 -I/w/src -Xclang -fno-pch-timestamp -c -x c++-header /t/headers/K1.h -o /shm/hemod-1/K1.pch"
+        assert calls.view_of().any { c => c.starts_with("/w/b: /bin/hemocc++ -O2 -w -E -P") } // without the project's directory
+    }
+}
+
+/// The rules with one of them replaced.
+fn with_rule(has: str, new: Rule) -> Vec<Rule> {
+    let all: Vec<Rule> = [new.clone()]
+    for r in rules() { if r.has != has { all.push(r.clone()) } }
+    all
+}
+
+/// Runs a plan, and shows its result and files.
+fn outcome() -> str needs { Runner, std.sys.Fs } fails { std.sys.IoError } {
+    let planned = try { "${plan(args())?.planned}" } catch { PlanError.Io { .. } => "io", PlanError.Key { .. } => "key", PlanError.Relative { path } => "relative $path" }
+    "$planned ${listed()?}"
+}
+
+test "every program can fail" {
+    let cases: Vec<(str, Rule, str)> = [
+        ("", Rule { has: "nothing" }, "6 K1.pch:3000 index:110"),
+        ("ninja -t compdb", Rule { has: "compdb", code: 1 }, "0 "),
+        ("ninja -t compdb", Rule { has: "compdb", out: "not json" }, "0 "),
+        ("ninja -t compdb", Rule { has: "compdb", out: "[]" }, "0 "),
+        ("ninja -t targets all", Rule { has: "targets", code: 1 }, "0 "),
+        ("/bin/hemod-key --batch", Rule { has: "--batch", code: 1 }, "key "),
+        ("/bin/hemod-key --batch", Rule { has: "--batch", out: "K1\t/w/src/a.cpp\n" }, "key "),
+        ("/bin/hemod-key --batch", Rule { has: "no such program" }, "io "),
+        ("/bin/hemod-key --flags", Rule { has: "--flags", code: 2 }, "key "),
+        ("/bin/hemod-key --flags", Rule { has: "--flags", out: "-O2\0-ggdb3\0" }, "0 "), // debug info
+        ("/bin/hemod-key --flags", Rule { has: "--flags", out: "-O2\0-g0\0" }, "6 K1.pch:3000 index:110"),
+        ("-fshow-skipped-includes", Rule { has: "-H", code: 1, err: "x: error: no\n" }, "0 "),
+        ("-E -P", Rule { has: "-E -P", code: 1 }, "0 "),
+        ("touch -d @1 -- /t/headers/K1.h", Rule { has: "touch", code: 1 }, "io "),
+        ("-fno-pch-timestamp", Rule { has: "-fno-pch-timestamp", code: 1, writes: 10 }, "0 "), // half a PCH is removed
+        ("-fno-pch-timestamp", Rule { has: "-fno-pch-timestamp" }, "0 "), // says it worked, but wrote nothing
+        ("-E -P", Rule { has: "-E -P", out: "hemod_missing \"QList\"\n" }, "0 "), // every source needs it
+    ]
+    for c in cases {
+        provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(with_rule(c.0, c.1)) } {
+            world()?
+            assert outcome()? == c.2
+        }
+    }
+}
+
+test "relative paths are refused" {
+    provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(rules()) } {
+        world()?
+        let a = args()
+        a.build_dir = ["/w/b", "b"]
+        assert (try plan(a)) is .Err(PlanError.Relative { path }) && path == "b"
+        assert Log.calls().is_empty()
+    }
+}
+
+test "memory is limited, and other builds count" {
+    provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(rules()) } {
+        world()?
+        put("/proc/meminfo", "MemTotal: 200000 kB\n")? // a quarter of this isn't enough for one PCH
+        assert plan(args())?.planned == 0 && listed()? == ""
+        assert allowance("/shm/hemod-1") == 51_200_000
+        std.sys.Fs.make_dir_all("/shm/hemod-2")?
+        std.sys.Fs.make_dir_all("/shm/other")?
+        for f in ["/shm/hemod-1/x", "/shm/hemod-2/x", "/shm/other/x"] { std.sys.Fs.write(f, Vec.filled<u8>(1000, 0u8))? }
+        assert allowance("/shm/hemod-1") == 51_199_000
+        put("/proc/meminfo", "nonsense\n")?
+        assert allowance("/shm/hemod-1") == 0
+    }
+    assert most_groups(16_000_000_000, 4) == 4 && most_groups(130_000_000, 32) == 2 && most_groups(16_000_000_000, 500) == 32
+}
+
+/// Runs a plan with a fault. Whatever happens, an index must be complete and
+/// must only name PCHs that are complete too.
+fn survives(f: std.sim.SimFsFaults) -> bool needs { Runner, std.sys.Fs, std.sim.Disk } fails { std.sys.IoError } {
+    world()?
+    std.sim.Disk.faults(f)
+    let planned = try { plan(args())?.planned } catch { PlanError.Io { .. } | PlanError.Key { .. } | PlanError.Relative { .. } => 0 }
+    std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+    if std.sys.Fs.exists("/shm/hemod-1/index")? {
+        let index = text_of(std.sys.Fs.read("/shm/hemod-1/index")?)
+        assert index.starts_with("hemod-index-1\nK1\t") && index.ends_with(".cpp\n")
+        assert index.lines().len() == planned + 1
+        assert std.sys.Fs.stat("/shm/hemod-1/K1.pch")?.len == PCH_SIZE
+    } else {
+        assert planned == 0
+    }
+    planned == 6
+}
+
+test "a disk error at any point" {
+    // The counts go on from the files world() made, so start low and run past the end.
+    let kinds: [str; 4] = ["writes", "names", "reads", "short writes"]
+    for kind in kinds {
+        let failed: u64 = 0
+        for k in 1..120 {
+            let f = match kind {
+                "writes" => std.sim.SimFsFaults { eio_at: k, space: 0 },
+                "names" => std.sim.SimFsFaults { eio_at: 0, space: 0, meta_eio_at: k },
+                "reads" => std.sim.SimFsFaults { eio_at: 0, space: 0, read_eio_at: k },
+                _ => std.sim.SimFsFaults { eio_at: 0, space: 0, short_write_at: k },
+            }
+            provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(rules()) } { if !survives(f)? { failed += 1 } }
+        }
+        let _ = dbg("$kind: $failed of 119 stopped the plan")
+        assert failed > 0 && failed < 119
+    }
+}
+
+test "a full disk at any size" {
+    let worked: u64 = 0
+    let full: u64 = 0
+    for space in 1..160 {
+        provide { std.sim.SimDisk, std.sys.SimFs, Runner.Fake(rules()) } {
+            if survives(std.sim.SimFsFaults { eio_at: 0, space: space * 32 })? { worked += 1 } else { full += 1 }
+        }
+    }
+    let _ = dbg("full disk: $full failed, $worked worked")
+    assert worked > 0 && full > 0
+}
+
+test "the summary" {
+    let r = Report { compiles: 3, planned: 2, pchs: 1, bytes: 36_000_000 }
+    note(mut r.why, "generated file", 1)
+    assert r.show(12).starts_with("2 of 3 C++ compiles can use a PCH (PCHs: 1, 36 MB, 12 ms)\n  not: 1, generated file\n")
+}

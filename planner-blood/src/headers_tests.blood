@@ -1,0 +1,43 @@
+namespace hemod_plan
+
+fn work() -> Project { Project { work: "/w", real_work: "/real" } }
+
+fn chosen(names: Vec<str>, tree: str) -> str { std.text.join(choose(names, Tree.parse(tree), work()).names, " ") }
+
+test "the probe" {
+    assert probe(["a", "b/c.h"]) == "#if __has_include(<a>)\n#include <a>\n#endif\n#if __has_include(<b/c.h>)\n#include <b/c.h>\n#endif\n"
+    assert umbrella(["a", "b/c.h"]) == "#include <a>\n#include <b/c.h>\n"
+    assert missing_probe(["a"]) == "#if !__has_include(<a>)\nhemod_missing \"a\"\n#endif\n"
+}
+
+test "reading Clang's list of headers" {
+    let t = Tree.parse(". /i/a\n.. /i/b\n... /i/c\n.. /i/d\n. /i/x/../e\nwarning: . no\n.. /i/b\n....... /i/too-deep\n")
+    assert t.top.len() == 2 && t.paths[t.top[1]] == "/i/e"
+    assert t.closure(t.top[0]).len() == 4
+    assert t.closure(t.top[1]).len() == 3 // b, and c through the first time b was seen
+}
+
+test "which headers may be in a PCH" {
+    assert chosen(["a", "b", "c"], ". /i/a\n. /i/b\n. /i/c\n") == "a b c"
+    assert chosen(["a", "b", "c"], ". /i/a\n. /i/c\n") == "a c" // b doesn't exist
+    assert chosen(["a", "b"], ". /i/a\n.. /w/config.h\n. /i/b\n") == "b"
+    assert chosen(["a", "b"], ". /i/a\n.. /real/config.h\n. /i/b\n") == "b"
+    assert chosen(["a", "b"], ". /i/a\n.. ../relative.h\n. /i/b\n") == "b"
+    assert chosen(["a", "b"], ". /i/a\n.. /i/qdebug.h\n. /i/b\n") == "b"
+    assert chosen(["a", "b"], ". /i/a\n.. /i/iostream\n. /i/b\n") == "b"
+    // qdebug.h was first seen under a, and b includes it too.
+    assert chosen(["a", "b", "c"], ". /i/a\n.. /i/h\n... /i/qdebug.h\n. /i/b\n.. /i/h\n. /i/c\n") == "c"
+}
+
+test "which sources gain from it" {
+    let have = Set.new<str>()
+    let _ = have.insert("a")
+    let qt = Set.new<str>()
+    for n in ["a", "QList"] { let _ = qt.insert(n.clone()) }
+    let c = choose(["a"], Tree.parse(". /i/a\n"), work())
+    assert c.refuses(have).is_none()
+    assert c.refuses(Set.new<str>()).is_some()
+    let c = choose(["a"], Tree.parse(". /i/a\n.. /i/qversiontagging.h\n"), work())
+    assert c.refuses(have).is_some() && c.refuses(qt).is_none()
+    assert is_qt("QtCore/QList") && is_qt("qlist.h") && is_qt("QList") && !is_qt("Queue.h") && !is_qt("vector")
+}

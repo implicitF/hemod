@@ -1,0 +1,135 @@
+namespace hemod_plan
+
+/// Which headers include which, from Clang's `-H -fshow-skipped-includes`.
+pub struct Tree {
+    pub paths: Vec<str> = [],
+    pub ids: Map<str, u64> = Map.new(),
+    pub includes: Vec<Vec<u64>> = [],
+    /// Included by the probe itself, in order.
+    pub top: Vec<u64> = [],
+}
+
+/// A header that asks for each candidate, if it exists.
+pub fn probe(names: Vec<str>) -> str {
+    let s = ""
+    for n in names { s.push("#if __has_include(<$n>)\n#include <$n>\n#endif\n") }
+    s
+}
+
+/// Prints a line for each header the system doesn't have.
+pub fn missing_probe(names: Vec<str>) -> str {
+    let s = ""
+    for n in names { s.push("#if !__has_include(<$n>)\nhemod_missing \"$n\"\n#endif\n") }
+    s
+}
+
+pub fn missing(output: str) -> Set<str> {
+    let found = Set.new<str>()
+    for l in output.lines() {
+        if l.starts_with("hemod_missing \"") && l.ends_with("\"") { let _ = found.insert(l[15..l.len() - 1].clone()) }
+    }
+    found
+}
+
+/// Reads lines such as `.. /usr/include/x.h`. The number of dots is the depth.
+pub fn Tree.parse(text: str) -> Tree {
+    let t = Tree { }
+    let stack: Vec<u64> = []
+    for line in text.lines() {
+        let depth: u64 = 0
+        while depth < line.len() && line.byte(depth) == '.' { depth += 1 }
+        if depth == 0 || depth >= line.len() || line.byte(depth) != ' ' || depth > stack.len() + 1 { continue }
+        let path = line[depth + 1..line.len()].clone()
+        // Keep relative paths as they are: they are never system headers.
+        if path.starts_with("/") { path = std.path.normalize(path) }
+        let id = t.ids.lookup_str(path) ?? t.paths.len()
+        if id == t.paths.len() {
+            t.ids.insert(path.clone(), id)
+            t.paths.push(move path)
+            t.includes.push([])
+        }
+        stack.truncate(depth - 1)
+        if stack.is_empty() { t.top.push(id) } else { t.includes[stack[stack.len() - 1]].push(id) }
+        stack.push(id)
+    }
+    t
+}
+
+/// A header and everything it includes.
+pub fn Tree.closure(t: Tree, id: u64) -> Vec<u64> {
+    let seen: Vec<bool> = Vec.filled<bool>(t.paths.len(), false)
+    let found: Vec<u64> = [id]
+    seen[id] = true
+    let i: u64 = 0
+    while i < found.len() {
+        for c in t.includes[found[i]] {
+            if !seen[c] {
+                seen[c] = true
+                found.push(c)
+            }
+        }
+        i += 1
+    }
+    found
+}
+
+/// Headers that change a program just by being included: `qdebug.h` changes what
+/// some templates do, and `<iostream>` can add code to every object (rules 4 and 5).
+fn has_side_effects(path: str) -> bool {
+    match base(path) { "qdebug.h" | "iostream" => true, _ => false }
+}
+
+pub struct Chosen {
+    pub names: Vec<str> = [],
+    /// Every file behind them.
+    pub files: Vec<str> = [],
+    /// They add a reference to Qt's version to every object.
+    pub tags_qt: bool = false,
+}
+
+/// The candidates that may go in the PCH: system headers that lead to nothing
+/// from the project and to no header with side effects.
+pub fn choose(names: Vec<str>, t: Tree, p: Project) -> Chosen {
+    let c = Chosen { }
+    let bad: Vec<bool> = [p.owns(f) || has_side_effects(f) for f in t.paths]
+    let used: Vec<bool> = Vec.filled<bool>(t.paths.len(), false)
+    let next: u64 = 0
+    for n in names {
+        // Both are in the same order, but the probe left out what doesn't exist.
+        let at = next
+        while at < t.top.len() && !t.paths[t.top[at]].ends_with("/$n") { at += 1 }
+        if at == t.top.len() { continue }
+        let all = t.closure(t.top[at])
+        next = at + 1
+        if (all.view_of().any { id => bad[id] }) { continue }
+        for id in all {
+            if used[id] { continue }
+            used[id] = true
+            if base(t.paths[id]) == "qversiontagging.h" { c.tags_qt = true }
+            c.files.push(t.paths[id].clone())
+        }
+        c.names.push(n.clone())
+    }
+    c
+}
+
+fn is_qt(name: str) -> bool {
+    let b: [u8] = base(name)
+    name.starts_with("Qt") || (b.len() > 1 && b[0] == 'Q' && b[1] >= 'A' && b[1] <= 'Z')
+        || (b.len() > 2 && b[0] == 'q' && base(name).ends_with(".h"))
+}
+
+/// Why this source shouldn't use the PCH made of these headers, or `.None`.
+pub fn Chosen.refuses(c: Chosen, headers: Set<str>) -> Option<str> {
+    let shares = c.names.view_of().any { n => headers.contains(n) }
+    if !shares { return .Some("shares no header with the PCH") }
+    let has_qt = headers.items_view().any { n => is_qt(n) }
+    if c.tags_qt && !has_qt { return .Some("doesn't use Qt, but the PCH does") }
+    .None
+}
+
+pub fn umbrella(names: Vec<str>) -> str {
+    let s = ""
+    for n in names { s.push("#include <$n>\n") }
+    s
+}
