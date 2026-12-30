@@ -1,0 +1,112 @@
+#!/bin/bash
+# Tests the Portage hooks with real `ebuild` runs, as a normal user, in a scratch
+# configuration. /etc/portage is not used or changed. Takes a few seconds.
+#
+# portage-root.sh covers emerge as root with userpriv and Portage's sandboxes.
+. "$(dirname "$0")/lib.sh"
+[[ $EUID != 0 ]] || { echo "run this as a normal user"; exit 1; }
+make -s -C "$ROOT/shim-c" || exit 1
+W=$(mktemp -d /tmp/hemod-tests.XXXXXX) && SHM=$(mktemp -d /dev/shm/hemodtest-XXXXXX) || exit 1
+stop() { # stop builds that are still running before deleting their files
+	local pids; mapfile -t pids < <(cat "$W/pids" 2>/dev/null)
+	if ((${#pids[@]})); then
+		kill "${pids[@]}" 2>/dev/null
+		for _ in {1..50}; do kill -0 "${pids[@]}" 2>/dev/null || break; sleep 0.1; done
+	fi
+	rm -rf "$W" "$SHM"
+}
+trap stop EXIT; trap 'exit 1' INT TERM HUP
+
+echo "hook functions"
+unit() { # unit CODE [USER_HOOKS]: runs code with the hooks loaded and Portage's helpers replaced
+	HEMOD_ENABLE=yes HEMOD_SHM_ROOT=$U/shm T=$U/t ${group} bash -c '
+		register_die_hook() { :; }; ewarn() { echo "warn: $*"; }; die() { echo "die: $*"; exit 1; }
+		eval "$3"; . "$1"; eval "$2"' _ "$ROOT/portage/bashrc" "$1" "${2-}" 2>&1
+}
+fresh() { U=$(mktemp -d "$W/unit.XXXX"); mkdir "$U/shm" "$U/t"; }
+fresh; unit 'hemod_setup; kill -9 $$' >/dev/null 2>&1; n=$(ls "$U/shm" | wc -l); unit 'hemod_setup; ls "$HEMOD_SHM_ROOT" | wc -l; hemod_cleanup' > "$U/out"
+is "a killed build leaves a directory, and the next one removes it" "$n $(cat "$U/out") $(ls "$U/shm" | wc -l)" "1 1 0"
+fresh; mkdir "$U/other"; touch "$U/other/keep"; touch "$U/other/lock"; touch -d '1 hour ago' "$U/other"; ln -s "$U/other" "$U/shm/hemod-linkABCD"
+mkdir "$U/shm/hemod-m0-someoneelse" "$U/shm/hemod-newABCDE"; touch -d '1 hour ago' "$U/shm/hemod-m0-someoneelse"
+unit 'hemod_setup; hemod_cleanup'; is "sweep leaves links, other names and brand-new directories alone" "$(ls -m "$U/other") $(ls -m "$U/shm")" "keep, lock hemod-linkABCD, hemod-m0-someoneelse, hemod-newABCDE"
+touch -d '1 hour ago' "$U/shm/hemod-newABCDE"; unit 'hemod_setup; hemod_cleanup'; no "sweep removes an old directory that never got a lock" test -e "$U/shm/hemod-newABCDE"
+for d in "$W/hemod-elsewher" shm/precious shm/hemod-toolongname; do # outside the root, and two wrong names
+	fresh; [[ $d == /* ]] || d=$U/$d; mkdir "$d"; touch "$d/keep"; ln -s "$d" "$U/t/hemod"; out=$(unit hemod_cleanup)
+	is "cleanup won't delete a directory that isn't ours: ${d##*/}" "$(ls "$d") ${out%%:*}" "keep warn"
+done
+fresh; rmdir "$U/shm"; has "no /dev/shm: warns and goes on" "$(unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"')" "dir=[]"
+fresh; is "running setup twice leaves one directory" "$(unit 'hemod_setup; hemod_setup; ls "$HEMOD_SHM_ROOT" | wc -l')" 1
+# Portage passes a stop signal on, so a phase often gets it twice within milliseconds.
+twice() { # prints how many directories are left
+	local p; fresh
+	group=setsid unit 'hemod_setup; echo $$ > "$T/pid"; while :; do sleep 0.05; done' >/dev/null &
+	until [[ -s $U/t/pid ]]; do sleep 0.01; done; p=$(cat "$U/t/pid")
+	kill -TERM -- "-$p"; sleep 0.001; kill -TERM -- "-$p"; wait; ls "$U/shm" | wc -l
+}
+is "a second stop signal doesn't interrupt the cleanup" "$(for _ in {1..10}; do twice 2>/dev/null & done | sort | uniq -c | tr -s ' ')" " 10 0"
+fresh; is "the lock file never appears unlocked" "$(unit 'flock() { ls "$HEMOD_SHM_ROOT"/hemod-*; command flock "$@"; }; hemod_setup; ls "$T/hemod/"')" $'lock.new\nlock'
+fresh; is "a trap that was already there is kept" "$(unit 'trap "echo theirs" EXIT; hemod_setup')" theirs
+fresh; is "a user's hook runs first, so it can set the compiler" "$(HEMOD_REAL_CXX=missing PATH=$BIN:$PATH unit pre_src_configure 'pre_src_configure() { HEMOD_REAL_CXX=clang++; }')" ""
+fresh; is "a user's hook that only mentions hemod is still wrapped" "$(unit 'pre_src_compile; ls "$HEMOD_SHM_ROOT" | wc -l' 'pre_src_compile() { echo "before hemod_setup"; }')" $'before hemod_setup\n1'
+fresh; is "a user's hook may call hemod itself" "$(unit 'pre_src_compile; ls "$HEMOD_SHM_ROOT" | wc -l; [[ -d $HEMOD_DIR ]] && echo set' 'pre_src_compile() { hemod_setup; }')" $'1\nset'
+has "a compiler value with options is caught early" "$(HEMOD_REAL_CXX='clang++ -m32' unit 'type() { [[ $2 != *" "* ]]; }; hemod_check')" 'die: hemod is enabled for this package, but "clang++ -m32"'
+
+echo "ebuild runs"
+scratch_portage
+# e NAME PACKAGE PHASES...: run one build with its own work directory
+e() {
+	local n=$1 p=$2; shift 2; mkdir -p "$W/$n" "$SHM/${share:-$n}"
+	PORTAGE_CONFIGROOT=$C PORTAGE_TMPDIR=$W/$n HEMOD_SHM_ROOT=$SHM/${share:-$n} PORTAGE_USERNAME=$(id -un) PORTAGE_GRPNAME=$(id -gn) \
+	FEATURES="-ccache -buildpkg -userpriv -usersandbox -network-sandbox -ipc-sandbox -pid-sandbox -userfetch -xattr" \
+		timeout 60 ebuild "$O/test-hemod/$p/$p-1.ebuild" "$@" > "$W/$n/log" 2>&1 &
+	echo $! >> "$W/pids"; wait $!; echo $? > "$W/$n/rc"
+}
+t() { echo "$W/$1/portage/test-hemod/on-1/temp"; }
+started() { for _ in {1..300}; do [[ -e $(t "$1")/started ]] && return; sleep 0.1; done; return 1; }
+left() { ls "$SHM/$1" | wc -l; }
+e warm on clean # fill Portage's metadata cache once, so the parallel runs don't race for it
+e ok on clean install & e off off clean install & e own own clean install &
+HEMODTEST=die e die on clean compile & HEMODTEST=subshell e subshell on clean compile & HEMODTEST=emake e emake on clean compile &
+HEMOD_REAL_CXX=missing-compiler e missing on clean compile &
+( HEMODTEST=wait e term on clean compile & started term; kill -TERM "$(cat "$(t term)/pid")"; wait ) &
+( HEMODTEST=wait e kill on clean compile & started kill; kill -KILL "$(cat "$(t kill)/pid")"; wait ) &
+( # everything killed at once, as in a crash; then a second build in the same place
+	export -f e; export W SHM C O; HEMODTEST=wait setsid bash -c 'echo $$ > "$W/crash.sid"; e crash on clean compile' & started crash
+	pkill -KILL -s "$(cat "$W/crash.sid")"; wait; left crash > "$W/crash.left"; share=crash e aftercrash on clean compile ) 2>/dev/null &
+( # everything told to stop, as in a normal shutdown
+	export -f e; export W SHM C O; HEMODTEST=wait setsid bash -c 'echo $$ > "$W/stop.sid"; e stop on clean compile' & started stop
+	pkill -TERM -s "$(cat "$W/stop.sid")"; wait; for _ in {1..30}; do [[ $(left stop) == 0 ]] && break; sleep 0.1; done; left stop > "$W/stop.left" ) 2>/dev/null &
+( # two builds at once, sharing /dev/shm
+	share=two; HEMODTEST=wait e first on clean compile & started first; a=$(cat "$(t first)/target")
+	share=two e second on clean compile; [[ -e $a/lock ]] && echo alive > "$W/two.first"; echo "$a $(cat "$(t second)/target")" > "$W/two.dirs"
+	left two > "$W/two.during"; touch "$(t first)/go"; wait ) &
+wait
+log() { cat "$W/$1/log"; }; rc() { cat "$W/$1/rc"; }
+is "normal build: succeeds" "$(rc ok)" 0
+has "normal build: ebuilds see Clang" "$(log ok)" "type=clang"
+has "normal build: HEMOD_DIR reaches src_compile" "$(log ok)" "dir=[$(t ok)/hemod] target=[$SHM/ok/hemod-"
+has "normal build: gone in src_install, headers still there" "$(log ok)" "install dir=[] headers=yes"
+is "normal build: nothing left in /dev/shm" "$(left ok)" 0
+is "package without hemod: succeeds" "$(rc off)" 0
+has "package without hemod: untouched" "$(log off)" "dir=[] target=[]"
+has "a user's own hooks still run, with hemod" "$(log ok | grep user | tr '\n' ' ')" "user pre configure user post compile"
+has "a user's own hooks still run, without hemod" "$(log off | grep user | tr '\n' ' ')" "user pre configure user post compile"
+is "a package file that replaces our cleanup: nothing left in /dev/shm" "$(rc own) $(left own)" "0 0"
+has "a package file that replaces our cleanup: no stale HEMOD_DIR later" "$(log own)" "install dir=[]"
+is "everything told to stop: nothing left in /dev/shm" "$(cat "$W/stop.left")" 0
+has "package without hemod: keeps its compiler" "$(log off)" "type=other"
+for n in die subshell emake term kill; do
+	yes "build ended by $n: fails" test "$(rc $n)" != 0
+	is "build ended by $n: nothing left in /dev/shm" "$(left $n)" 0
+	yes "build ended by $n: had a directory" test -s "$(t $n)/target"
+done
+yes "missing compiler: fails" test "$(rc missing)" != 0
+has "missing compiler: says so during configure" "$(log missing)" 'hemod is enabled for this package, but "missing-compiler" can'\''t be found'
+no "missing compiler: never reaches src_compile" test -e "$(t missing)/started"
+is "crash: a directory is left, and the next build removes it" "$(cat "$W/crash.left") $(rc aftercrash) $(left crash)" "1 0 0"
+is "two builds at once: both succeed" "$(rc first) $(rc second)" "0 0"
+read -r a b < "$W/two.dirs"; yes "two builds at once: separate directories" test "$a" != "$b"
+is "two builds at once: the second leaves the first alone" "$(cat "$W/two.first" 2>/dev/null) $(cat "$W/two.during")" "alive 1"
+is "two builds at once: nothing left in /dev/shm" "$(left two)" 0
+[[ $failed == 0 ]] || { mkdir -p "${HEMOD_TEST_LOGS:-/tmp/hemod-test-logs}"; for l in "$W"/*/log; do cp "$l" "${HEMOD_TEST_LOGS:-/tmp/hemod-test-logs}/$(basename "$(dirname "$l")").log"; done; echo "logs: ${HEMOD_TEST_LOGS:-/tmp/hemod-test-logs}"; }
+finish

@@ -3,7 +3,7 @@
 **Project:** `hemod` (per-ebuild precompiled C++ headers for Gentoo: an upfront planner and a stateless compiler wrapper)  
 **Target Platform:** Gentoo Linux (Portage `src_compile` lifecycle)  
 **Workflow:** Prototype the planner in **Blood** -> measure real packages -> port to **Rust** if needed  
-**Status:** Milestone 0 is done (2026-12-29). **Go** for Milestone 1, which has not started.
+**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is written and tested as a normal user. Milestone 2 has not started.
 
 ---
 
@@ -36,7 +36,9 @@ hemod/
 ├── shim-c/                 # Milestone 1: hemocc and hemocc++, one small C program
 │   ├── Makefile
 │   └── src/
-│       └── main.c
+│       ├── main.c          # The wrapper
+│       ├── key.c           # Which compiles may use a PCH, and which may share one
+│       └── hemod-key.c     # Gives the planner access to key.c
 ├── planner-blood/          # Milestone 2: hemod-plan prototype
 │   ├── package.blood
 │   └── src/
@@ -45,6 +47,7 @@ hemod/
 │       ├── select.blood    # Picks the headers for each group
 │       └── index.blood     # Builds the PCHs, writes the index
 ├── planner-rust/           # Milestone 4, only if needed
+├── tests/                  # Wrapper, hooks, and whole-package comparison
 └── portage/
     ├── bashrc              # pre_src_compile / post_src_compile hooks and cleanup
     └── env/
@@ -63,12 +66,12 @@ The umbrella headers must not be in `/dev/shm`. Clang names them in its dependen
 
 ### Step 1: Plan (`pre_src_compile`)
 The hook in `/etc/portage/bashrc` does the following:
-* It removes directories left by builds that are gone. Every build holds a shared `flock` on a file in its directory for the whole phase, and a directory is deleted only if that lock is free. Process IDs can't be used, because Portage gives each phase its own numbering. Very new directories without a lock file are left alone.
+* It removes directories left by builds that are gone. This also happens before `pkg_setup`, which always runs as root and so can remove what a build of either user left. Every build holds a shared `flock` on a file in its directory for the whole phase, and a directory is deleted only if that lock is free. The file is locked under another name and then renamed, so it never appears unlocked. Process IDs can't be used, because Portage gives each phase its own numbering. A directory without a lock file is left alone for 10 minutes.
 * It creates `/dev/shm/<ebuild-id>/`, takes the lock, makes the `${T}/hemod` link, and exports the link's path as `HEMOD_DIR`.
 * It runs `hemod-plan`, which:
 
 1. **Lists the compiles** with `ninja -t compdb` in every build directory. This took about 6 ms for `kwidgetsaddons`, so no `build.ninja` parser is needed. `compile_commands.json` is the fallback; Gentoo's CMake setup doesn't write it by default. Most entries aren't compiles (1224 of 1316 here). Commands are shell strings, so they need shell quoting rules. Keep only entries that start with the wrapper and have exactly one source file, and drop any with `&&`, `>` or an `@file`.
-2. **Groups them** by the key in safety rule 1.
+2. **Groups them** by the key in safety rule 1, which it gets from `hemod-key`.
 3. **Drops files that can't use a PCH** under the safety rules in section 5, such as generated files and files where macros could change what a shared header means.
 4. **Picks the headers** for each large group: the system and framework headers that several of its files include, minus those ruled out in section 5.
 5. **Builds one umbrella PCH per group**, in parallel if there are several.
@@ -86,8 +89,10 @@ If any of this fails, there is no index and the package builds normally.
 ### Step 3: Clean Up (`post_src_compile`)
 The hook deletes `/dev/shm/<ebuild-id>/` and the link, and unsets `HEMOD_DIR`. The umbrella headers stay in `${T}` until Portage removes it.
 
-* **When a build dies,** `post_src_compile` doesn't run. The same cleanup is therefore registered at the top level of `bashrc`: `[[ ${EBUILD_PHASE} != depend ]] && register_die_hook hemod_cleanup`. Without the guard, every package fails. After a failed `emake` or a killed phase, Portage runs the hook in a separate process where `HEMOD_DIR` is empty, so the hook finds the directory through `${T}/hemod`.
+* **When a build dies or is told to stop,** `post_src_compile` doesn't run. `hemod_setup` therefore sets a trap that cleans up when the phase's shell exits. It ignores further stop signals first, because Portage passes them on and a second one would kill the `rm`.
+* **When only the phase is killed with SIGKILL,** the trap can't run, but Portage's die hook does. It is registered at the top level of `bashrc`, except in the `depend` phase, where it would make every package fail. Portage runs it in a separate process where `HEMOD_DIR` is empty, so it finds the directory through `${T}/hemod`. That process is root even when the build ran as the `portage` user, so root may remove that user's directories too.
 * **When `emerge` itself is killed or the machine crashes,** nothing may run. `/dev/shm` is the host's even under Portage's sandboxes, so the next build removes the leftovers in step 1.
+* **Your own hooks** in `/etc/portage/bashrc` keep working if they are defined above the line that loads `hemod`. Hooks defined later, or in `/etc/portage/env/<category>/<package>`, replace `hemod`'s.
 
 ### Portage Facts Behind This
 Checked against Portage 3.0.83 ([#7](https://github.com/implicitF/hemod/issues/7)):
@@ -101,7 +106,7 @@ Enable `hemod` package by package through `/etc/portage/package.env`, after buil
 
 * **Clang for both languages:** enabling it switches the package from GCC to Clang, for C as well as C++. `hemod.conf` sets `CC="hemocc"` and `CXX="hemocc++"` together, because Gentoo's build scripts look only at `CC` to decide which compiler is in use ([#17](https://github.com/implicitF/hemod/issues/17)).
 * **Exact versions only:** enable `=category/package-version`, not the package in general. An update can change which headers are picked, and with them the result ([#18](https://github.com/implicitF/hemod/issues/18)).
-* **ccache:** by default it refuses to cache compiles that use a PCH, so rebuilds that were instant would become full compiles. In a small test it worked again with the stable `${T}/hemod` path, a PCH built with `-Xclang -fno-pch-timestamp`, and `CCACHE_SLOPPINESS=pch_defines,time_macros` ([#19](https://github.com/implicitF/hemod/issues/19)).
+* **ccache:** by default it refuses to cache compiles that use a PCH, so rebuilds that were instant would become full compiles. In a small test it worked again with the stable `${T}/hemod` path, a PCH built with `-Xclang -fno-pch-timestamp`, and `CCACHE_SLOPPINESS=pch_defines,time_macros` ([#19](https://github.com/implicitF/hemod/issues/19)). It has to sit behind the wrapper, as Portage sets it up. Called as `ccache hemocc++`, it identifies the compiler by the wrapper's file and returned objects from the previous Clang after a version change.
 
 **Gentoo turns PCH off on purpose** in its `cmake`, `ecm` and `meson` eclasses. The `meson` one cites "consistent bugginess" in GCC's PCH support. `hemod` uses Clang's, but this is still a choice against the distribution's default, and problems in packages built this way shouldn't be reported to Gentoo ([#14](https://github.com/implicitF/hemod/issues/14)).
 
@@ -154,7 +159,7 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 
 ---
 
-### Milestone 1: Stateless Wrapper in Passthrough Mode
+### Milestone 1: Stateless Wrapper in Passthrough Mode (written, awaiting review)
 **Goal:** put `hemocc++` in the place of `CXX` inside Portage's sandbox without changing any build.
 
 * **Tasks:**
@@ -164,6 +169,9 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
   4. Write `portage/env/hemod.conf`, which sets `CC="hemocc"` and `CXX="hemocc++"` for chosen packages.
   5. Test with a clean build of `kde-frameworks/kwidgetsaddons` and of `dev-build/cmake`.
 * **Exit Criteria:** both packages build with output identical to a build without the wrapper, each call costs less than 1 ms extra, and nothing stays in `/dev/shm` after a normal, failed or killed build once the next build has started.
+* **Result:** all met, with each call costing about 0.13 ms. `kwidgetsaddons` 6.32.0 (92 objects, 278 installed files) and `cmake` 4.3.6 (503 objects, 4057 installed files) came out byte-identical. Tests: `tests/shim.sh` for the wrapper and the key, `tests/portage.sh` and `tests/portage-root.sh` for the hooks, and `tests/compare-package.sh` for whole packages.
+* **How root was tested:** `emerge` ran as root with `userpriv` and Portage's sandboxes on, but only inside a private user namespace with no rights on the real system. That covers failed builds, Ctrl-C, and `emerge` and all its processes killed at once.
+* **Not tested yet:** a real installed system, a full `/dev/shm`, and other versions of Portage or Clang. The first two are for the VM in Milestone 3.
 
 ---
 
@@ -171,10 +179,10 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 **Goal:** a planner that does automatically what Milestone 0 did by hand, and that can't break a build.
 
 * **Tasks:**
-  1. **Read and group (`graph.blood`):** read the `ninja -t compdb` output for every build directory, filter it, and group compiles by the key in safety rule 1.
+  1. **Read and group (`graph.blood`):** read the `ninja -t compdb` output for every build directory, filter it, and group compiles by the key from `hemod-key`. Not every package uses Ninja: `cmake` itself builds with Make. Decide what to do about CMake's module scanning, which keeps whole packages from using a PCH ([#20](https://github.com/implicitF/hemod/issues/20)). `hemod-key` answers for one command at a time; add a batch mode if starting it for every compile is too slow.
   2. **Scan (`scan.blood`):** find `#include`, `#define` and `#undef` lines with `std.simd.u8x32` and `view str`.
   3. **Select (`select.blood`):** pick each group's headers. Refinement types hold the limits: smallest group worth a PCH, number of groups, and total size in `/dev/shm`. Start with headers that at least 3 files include; in Milestone 0, limits of 3 files and 10 files (about 50 and 13 headers) performed almost the same in an earlier run that isn't in the raw results.
-  4. **Build and index (`index.blood`):** write the umbrella header to `${T}`, build each PCH with `clang++ <exact flags> -fpch-instantiate-templates -Xclang -fno-pch-timestamp -c -x c++-header` in the compile's own working directory, then write the index.
+  4. **Build and index (`index.blood`):** write the umbrella header to `${T}`, build each PCH with `clang++ <exact flags> -Xclang -fno-pch-timestamp -c -x c++-header` in the compile's own working directory, then write the index. Milestone 0 also used `-fpch-instantiate-templates`. Leave it out, because it can change objects even when all flags match ([#21](https://github.com/implicitF/hemod/issues/21)), and measure again without it.
   5. **Wrapper lookup:** add the index lookup, the PCH option and the retry to `hemocc++`.
   6. **Fault tests:** with the simulated disk, make writes fail and `/dev/shm` run out of space at every step, and check that the result is always a complete index or none.
   7. **Safety tests:** one test for each rule in section 5, plus `kde-frameworks/solid`, where a prototype changed 7 objects before rules 4 and 5 were tightened.
@@ -188,7 +196,7 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 * **Tasks:**
   1. **Benchmarks on bare metal**, one build at a time, on the packages in [#10](https://github.com/implicitF/hemod/issues/10): many flag groups, heavy optimization, a small package, fewer jobs, and GCC without a PCH. Time the compile and install phases together.
   2. **Compare stripped objects** with a build without a PCH for every package.
-  3. **Sandbox and failure tests in a Gentoo VM:** full `/dev/shm`, killed builds, parallel builds, and `emerge` as root with `userpriv`.
+  3. **Tests in a Gentoo VM:** `hemod` installed and enabled the normal way, a full `/dev/shm`, killed builds and parallel builds.
   4. **Decide** whether to build the PCH alongside the compile ([#13](https://github.com/implicitF/hemod/issues/13)), and whether either reason to reconsider a daemon applies.
 * **Exit Criteria:** a tested list of packages that build faster with no differences in stripped objects, and a list of packages to leave alone.
 
@@ -208,7 +216,7 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 
 ### PCH Safety Rules
 Tested with Clang 23.1.6. Breaking rules 1 to 5 can change a program with no error message.
-1. **Exact key.** The key is the compile's working directory, then every argument after the compiler's name, in order, except `-c`, `-o`, `-MD`, `-MF`, `-MT`, `-MQ` with their values, and the source file. The source file is looked up separately. The working directory matters because Meson uses relative include paths. Clang silently accepts a `-D` present on one side only, different `-I` paths, and missing hardening macros such as `-D_GLIBCXX_ASSERTIONS` ([#3](https://github.com/implicitF/hemod/issues/3)).
+1. **Exact key.** The key is the compile's working directory, then every argument after the compiler's name, in order, except `-c`, `-o`, `-MD`, `-MMD`, `-MP`, `-MF`, `-MT`, `-MQ` with their values, and the source file. It also covers the environment variables that change what Clang reads or produces: `CPATH`, `CPLUS_INCLUDE_PATH`, `CLANG_NO_DEFAULT_CONFIG`, `HOME` (for a user's Clang config file), `SOURCE_DATE_EPOCH` and `HEMOD_REAL_CXX`. The source file is looked up separately. This is defined once, in `shim-c/src/key.c`. The wrapper will use it directly and the planner asks `hemod-key`, so they can't disagree. **Only options on the list in `key.c` are accepted**, and a compile with any other option gets no key. That costs only speed. The first version listed what to refuse instead, and a review found several ways around it, such as `-Wp,-include,FILE` and `--config=FILE`. `CCC_OVERRIDE_OPTIONS` and `@FILE` can add any option, so they are refused too. So are `-frounding-math` and `-ftrapping-math`: even with a PCH built from the same flags, a test program calculated a different number. The working directory matters because Meson uses relative include paths. Clang silently accepts a `-D` present on one side only, different `-I` paths, and missing hardening macros such as `-D_GLIBCXX_ASSERTIONS` ([#3](https://github.com/implicitF/hemod/issues/3)).
 2. **No macros before the shared headers.** Loading the PCH first means its headers never see macros the file sets before including them. Skip a file if there is a `#define` or `#undef` anywhere before its last system include, if it includes a `config*.h` file, or if the command has a forced `-include` of a project file. In a test, a `config.h` that turned on `_GLIBCXX_ASSERTIONS` lost its effect without a warning ([#3](https://github.com/implicitF/hemod/issues/3)). Other project headers that define macros are still an open gap.
 3. **One PCH per compile.** Given two plain `-include-pch` options, Clang uses only the last. One passed as `-Xclang -include-pch`, CMake's form, wins in either order. Clang reports neither. If the command has a PCH option in any form, pass through ([#5](https://github.com/implicitF/hemod/issues/5)).
 4. **No generated files, and no `QDebug` in the umbrella.** Extra visible declarations can change what template code does. Skip moc and rcc output (`*_autogen/`, `qrc_*`, `.qt/`). That isn't enough, because most KDE sources include their moc output at the end of the file. So also leave out every header that pulls in `qdebug.h`, found with `clang++ -M` and not by name. In a prototype build of `solid`, that cut the changed objects from 7 to 1. The same effect can come from other headers, so each package is still compared before it is enabled ([#2](https://github.com/implicitF/hemod/issues/2)).

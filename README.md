@@ -6,10 +6,11 @@ Many C++ packages re-read the same Qt and standard library headers in every file
 
 ## Status
 
-**Planning and measuring. There is nothing to install yet.** The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
+**Not useful yet: the wrapper works, but it doesn't speed anything up.** The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
 
 - **Done:** Milestone 0, a hand-made test to see whether the idea pays off.
-- **Next:** Milestone 1, a compiler wrapper that changes nothing yet.
+- **Done:** Milestone 1, a compiler wrapper that passes everything through unchanged, and the Portage hooks around it. `kwidgetsaddons` and `cmake` build byte-identical with it.
+- **Next:** Milestone 2, the planner that builds the precompiled headers.
 
 ## How it will work
 
@@ -36,6 +37,19 @@ This package suits the idea well, so don't expect the same everywhere. GCC, Gent
 Clang can accept a precompiled header that doesn't quite match and produce a different program without any warning. The [safety rules](docs/PLAN.md#pch-safety-rules) list the cases found so far, and the [`safety` issues](https://github.com/implicitF/hemod/labels/safety) track the open ones.
 
 Gentoo also turns precompiled headers off on purpose in its build scripts. Please don't report problems to Gentoo for packages built with `hemod`.
+
+## Run the tests
+
+They need Gentoo, Clang and a C compiler, run as a normal user, and don't touch `/etc/portage`. The first three take a few seconds each.
+
+```sh
+tests/shim.sh           # the wrapper and the key
+tests/portage.sh        # the hooks, with ebuild
+tests/portage-root.sh   # the hooks, with emerge as root inside a private namespace
+tests/compare-package.sh FILE.ebuild   # a whole package, with and without the wrapper
+```
+
+`hemod` hasn't been tried on a real installed system. Please don't enable it on one yet.
 
 ## Repeat the benchmark
 
