@@ -1,6 +1,6 @@
 # hemod's Portage hooks. Source this file from /etc/portage/bashrc:
 #
-#     source /usr/share/hemod/bashrc
+#     source /usr/local/share/hemod/bashrc
 #
 # Your own pre_pkg_setup, pre_src_configure, pre_src_compile and
 # post_src_compile keep working if they are defined above that line. If they come

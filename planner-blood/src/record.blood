@@ -206,7 +206,7 @@ pub fn Lock.render(l: Lock) -> str {
     for p in l.programs { s.push(entry("program", p)) }
     let blocks: Vec<str> = []
     for p in l.pchs {
-        let b = entry("pch", if p.unused.is_empty() { "${p.sources.len()} compiles, ${p.headers.len()} headers, ${p.files.len()} files" } else { "unused: ${p.unused}" })
+        let b = entry("pch", if p.unused.is_empty() { "${p.sources.len()} sources, ${p.headers.len()} headers, ${p.files.len()} files" } else { "unused: ${p.unused}" })
         b.push(entry("args", p.args))
         for h in p.headers { b.push(entry("header", h)) }
         for x in p.sources { b.push(entry("source", x)) }

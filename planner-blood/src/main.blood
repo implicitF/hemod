@@ -211,7 +211,7 @@ fn settle(mut p: Plan, c: Chosen, t: Tree, mut why: Map<str, u64>) needs { std.s
         let hit = reached[i].view_of().any { n => clash[n] }
         if hit || !usable {
             note(mut why, "a project header sets a macro that the PCH's headers use", 1)
-        } else if c.refuses(s.headers) is .Some(reason) {
+        } else if c.refuses(s.headers, own[i], t) is .Some(reason) {
             note(mut why, reason, 1)
         } else if tests_foreign(p.project, reached[i], own[i], maybe[i], tests, sets) {
             note(mut why, "tests a macro that only the PCH's headers set", 1)
@@ -460,7 +460,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
             p.lock.sources.sort()
         }
         p.lock.headers = c.names.clone()
-        report.groups.push("${p.group.key}: ${p.sources.len()} compiles, ${c.names.len()} of ${p.names.len()} common headers: ${std.text.join(c.names, " ")}")
+        report.groups.push("${p.group.key}: ${p.sources.len()} sources, ${c.names.len()} of ${p.names.len()} common headers: ${std.text.join(c.names, " ")}")
         p.empty = empty_source(c)
         ready.push(move p)
     }
@@ -508,7 +508,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
     let clean = test_pchs(a, ready)?
     let keep = Set.new<str>()
     let lines: Vec<str> = []
-    let planned = Set.new<str>()
+    let planned = Set.new<str>() // by object, because two targets can compile one source with the same flags
     for i in 0..ready.len() {
         let key = ready[i].group.key.clone()
         let there = try { std.sys.Fs.stat(std.path.join(a.dir, "$key.pch"))?.len } catch { std.sys.IoError { .. } => 0 }
@@ -540,6 +540,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
         }
         note(mut report.why, ready[i].lock.unused, if ready[i].lock.unused.is_empty() { 0 } else { ready[i].sources.len() })
     }
+    let count = planned.len()
     if !report.stale.is_empty() {
         report.pchs = 0
         report.bytes = 0
@@ -554,7 +555,7 @@ fn make(a: Args) -> Report needs { Runner, std.sys.Fs } fails { PlanError, std.s
         std.sys.Fs.write_atomic(a.write_record, std.bytes.of_str(now.render()).view_of())?
     }
     if !lines.is_empty() { publish(std.path.join(a.dir, "index"), std.bytes.of_str(render(lines)).view_of())? }
-    report.planned = lines.len()
+    report.planned = count
     report
 }
 

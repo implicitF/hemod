@@ -126,18 +126,24 @@ C=$W/config; mkdir -p "$C/etc"; cp -rL /etc/portage "$C/etc/portage" 2>/dev/null
 rm -rf "$C/etc/portage/make.profile"; ln -s "$(readlink -f /etc/portage/make.profile)" "$C/etc/portage/make.profile"
 mkdir -p "$C/etc/portage/env"; echo "source '$ROOT/portage/bashrc'" >> "$C/etc/portage/bashrc"
 sed "s#=\"hemocc#=\"$BIN/hemocc#; s#=\"hemod-plan#=\"$PLAN#; s#^\(HEMOD_ALLOWLIST\)=.*#\1=\"$C/allow\"#; s#^\(HEMOD_VERIFIED\)=.*#\1=\"$C/verified\"#" "$ROOT/portage/env/hemod.conf" > "$C/etc/portage/env/hemod-test.conf"
-printf 'CC="clang"\nCXX="clang++"\n' > "$C/etc/portage/env/clang-test.conf"
+# Not just the compiler: this system's own settings may have hemod on for the package.
+printf 'CC="clang"\nCXX="clang++"\nHEMOD_ENABLE=""\n' > "$C/etc/portage/env/clang-test.conf"
 echo "$CAT/$PF" > "$C/allow"
 if [[ -d $C/etc/portage/package.env ]]; then PE=$C/etc/portage/package.env/zz-hemod-test; else PE=$C/etc/portage/package.env; fi
 
 [[ -f $PE ]] && cp "$PE" "$C/package.env.orig"
 SHM=$W/shm; ln -sT "$(mktemp -d /dev/shm/hemodtest-XXXXXX)" "$SHM"
 }
+# hemod_ran LOG: whether its hooks said anything in a build. Portage colours the star.
+hemod_ran() { grep -qE '^ [^ ]*\*[^ ]* hemod: ' "$1"; }
+
 # with VARIANT PHASES...: run the ebuild as a normal user. Both variants build in
 # the same path, because it can end up in the files.
 with() {
 	local variant=$1; shift
-	cp "$C/package.env.orig" "$PE" 2>/dev/null; echo "=$CAT/$PF $variant-test.conf" >> "$PE"
-	PORTAGE_CONFIGROOT=$C PORTAGE_TMPDIR=$W/tmp PORTAGE_USERNAME=$(id -un) PORTAGE_GRPNAME=$(id -gn) MAKEOPTS=-j$JOBS CCACHE_DISABLE=1 HEMOD_SHM_ROOT=$(readlink "$SHM") \
+	# Only this variant's line. Portage would apply those of earlier variants, too.
+	rm -f "$PE"; [[ ! -f $C/package.env.orig ]] || cp "$C/package.env.orig" "$PE"
+	echo "=$CAT/$PF $variant-test.conf" >> "$PE"
+	PORTAGE_CONFIGROOT=$C PORTAGE_TMPDIR=$W/tmp PORTAGE_USERNAME=$(id -un) PORTAGE_GRPNAME=$(id -gn) MAKEOPTS=-j$JOBS NINJAOPTS=-j$JOBS CCACHE_DISABLE=1 HEMOD_SHM_ROOT=$(readlink "$SHM") \
 	FEATURES="-ccache -buildpkg -userpriv -usersandbox -network-sandbox -ipc-sandbox -pid-sandbox -userfetch -xattr -test" ebuild "$E" "$@"
 }

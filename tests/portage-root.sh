@@ -13,7 +13,7 @@ fi
 set -e
 for d in /var/tmp /dev/shm /var/cache/edb /var/log; do mount -t tmpfs -o mode=1777 tmpfs "$d"; done
 W=/var/tmp/w; mkdir -p "$W/hemod/shim-c"; cp -r "$ROOT/portage" "$W/hemod/"; cp -r "$BIN" "$W/hemod/shim-c/"; cp "$PLAN" "$W/hemod/" # the build user can't read a home directory
-ROOT=$W/hemod BIN=$W/hemod/shim-c/build PLAN=$W/hemod/hemod-plan LOGS=${HEMOD_TEST_LOGS:-}
+ROOT=$W/hemod BIN=$W/hemod/shim-c/build PLAN=$W/hemod/hemod-plan
 mount -t tmpfs -o mode=1777 tmpfs /tmp
 mount -t devpts -o newinstance,ptmxmode=0666,mode=620 devpts /dev/pts; mount --bind /dev/pts/ptmx /dev/ptmx
 cd /; scratch_portage; chmod -R a+rX "$W"
@@ -80,5 +80,5 @@ ln -sT /dev/shm/hemod-ofBUILD1 "$W/v/hemod"; chown -hR portage "$W/v" /dev/shm/h
 out=$(T=$W/v HEMOD_ENABLE=yes bash -c 'register_die_hook() { :; }; ewarn() { echo "$*"; }; einfo() { echo "$*"; }; . "$1"; hemod_cleanup; hemod_sweep' _ "$ROOT/portage/bashrc" 2>&1)
 is "root's cleanup doesn't read what the build user links to" "$out $(ls "$W/v")" " hemod-plan.log"
 is "root's sweep leaves other users' directories alone" "$(cd /dev/shm; echo hemod-of*)" "hemod-ofOTHER0"
-[[ $failed == 0 ]] || for l in "$W"/*/log; do echo "--- $l"; tail -15 "$l"; done
+[[ $failed == 0 ]] || { ls -lAR /dev/shm; for l in "$W"/*/log; do echo "--- $l"; tail -60 "$l"; done; }
 finish

@@ -48,10 +48,13 @@ test "which sources gain from it" {
     let _ = have.insert("a")
     let qt = Set.new<str>()
     for n in ["a", "QList"] { let _ = qt.insert(n.clone()) }
-    let c = choose(["a"], [], Tree.parse(". /i/a\n"), work())
-    assert c.refuses(have).is_none()
-    assert c.refuses(Set.new<str>()).is_some()
-    let c = choose(["a"], [], Tree.parse(". /i/a\n.. /i/qversiontagging.h\n"), work())
-    assert c.refuses(have).is_some() && c.refuses(qt).is_none()
+    let t = Tree.parse(". /i/a\n")
+    let c = choose(["a"], [], t, work())
+    assert c.refuses(have, [], t).is_none()
+    assert c.refuses(Set.new<str>(), [], t).is_some()
+    let t = Tree.parse(". /i/a\n.. /i/qversiontagging.h\n. /i/QtTypes\n")
+    let c = choose(["a"], ["QtTypes"], t, work())
+    assert c.refuses(have, [0, 1], t).is_some() && c.refuses(qt, [0, 1], t).is_none()
+    assert c.refuses(qt, [0, 2], t).is_some() // uses Qt, but only a header without the tag
     assert is_qt("QtCore/QList") && is_qt("qlist.h") && is_qt("QList") && !is_qt("Queue.h") && !is_qt("vector")
 }

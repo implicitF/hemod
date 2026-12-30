@@ -27,7 +27,7 @@ src_configure() {
 	for f in a b c d e f; do echo "build ${f}.o: cxx ../${f}.cpp" >> b/build.ninja || die; done
 }
 src_compile() {
-	! bad key || local -x HOME=${T}/other
+	echo "variant: [${HEMOD_ENABLE}] [${CC}]"; ! bad key || local -x HOME=${T}/other
 	ninja -C b || die
 	! bad object || echo 'int a() { return 1; }' | clang++ -c -x c++ - -o b/a.o || die
 	local id=0x1234; ! bad id || id=0x5678
@@ -35,6 +35,7 @@ src_compile() {
 }
 src_install() {
 	insinto /usr/share/cmp; dolib.so b/libcmp.so
+	[[ ${HEMODTEST} != both ]] && ! bad again || { touch a.cpp; ninja -C b || die; }
 	echo "$(bad file)" > one; ! bad file || echo changed > one; doins one
 	cp one 'a\x2db'; ! bad backslash || echo changed > 'a\x2db'; doins 'a\x2db'
 	bad link && dosym /usr/share/cmp/two /usr/share/cmp/link || dosym /usr/share/cmp/one /usr/share/cmp/link
@@ -46,15 +47,26 @@ B
 run() { mkdir -p "$W/$1"; HEMODTEST=$1 VERIFIED=$W/${2:-$1}/v JOBS=4 "$ROOT/tests/compare-package.sh" --record "$O/test-hemod/cmp/cmp-1.ebuild" > "$W/$1/log" 2>&1; echo $? > "$W/$1/rc"; }
 run none # also fills Portage's metadata cache, so that the others don't race for it
 cp -r "$W/none/v" "$W/old"; mkdir "$W/file"; cp -r "$W/old" "$W/file/v"
-for n in key object id file backslash link mode missing random calls; do run $n & done; wait
+for n in key object id file backslash link mode missing random calls again both; do run $n & done; wait
 result() { echo "$(cat "$W/$1/rc") $(ls "$W/$1/v/test-hemod" 2>/dev/null | wc -l)"; }
 noticed() { is "$1: fails, without a record" "$(result "$1")" "1 0"; has "... because of $1" "$(grep -A3 FAIL "$W/$1/log")" "$2"; }
+
+# Each build must only have the settings of its own variant, even if this system has hemod on for the package.
+variants() ( W=$W/env-$1 E=$O/test-hemod/cmp/cmp-1.ebuild JOBS=2; mkdir -p "$W/tmp"; package_config; rm -rf "$C/etc/portage/package.env"
+	PE=$C/etc/portage/package.env own="=test-hemod/cmp-1 hemod-test.conf"
+	if [[ $1 == dir ]]; then mkdir "$PE"; echo "$own" > "$PE/own"; PE+=/zz; else echo "$own" > "$PE"; cp "$PE" "$C/package.env.orig"; fi
+	for v in clang hemod clang; do
+		with $v clean compile > "$W/log" 2>&1; grep -o 'variant: .*' "$W/log" | sed "s#$BIN/##"; ! hemod_ran "$W/log" || echo "and it ran"
+	done | paste -sd' '; rm -rf "$(readlink "$SHM")" )
+for f in dir file; do is "package.env as a $f: hemod is only on for its own builds" "$(variants $f)" "variant: [] [clang] variant: [yes] [hemocc] and it ran variant: [] [clang]"; done
 
 is "nothing wrong: passes, with a record" "$(result none)" "0 1"
 r=$(cat "$W/old/test-hemod/cmp-1.txt"); has "the record: compiles" "$r" $'plan       6 of 6 C++ compiles can use a PCH (PCHs: 1, '; has "the record: PCHs that were used" "$r" "used       by 6 compiles"
 has "the record: files" "$r" "installed  3 compared, 0 differ in the build ID, 0 in anything else"; has "the record: calls" "$r" "calls      6 compiles with a PCH, "
 no "the record has no paths" grep -qE '/home|/tmp|/dev/shm' <<<"$r"
 is "only a build ID: passes, with a record" "$(result id)" "0 1"; has "... that says so" "$(cat "$W/id/v/test-hemod/cmp-1.txt")" "installed  3 compared, 1 differ in the build ID, 0 in anything else"
+is "compiled again while installing, but with Clang alone too: passes" "$(result both)" "0 1"
+noticed again "installing compiles nothing that it doesn't compile with Clang alone"
 noticed key "every compile in the plan really used its PCH"
 noticed object "work/b/a.o"
 noticed file "image/usr/share/cmp/one"; no "... and the older record is gone" test -e "$W/file/v/test-hemod/cmp-1.txt"

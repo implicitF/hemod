@@ -2,8 +2,9 @@
 
 **Project:** `hemod` (per-ebuild precompiled C++ headers for Gentoo: an upfront planner and a stateless compiler wrapper)  
 **Target Platform:** Gentoo Linux (Portage `src_compile` lifecycle)  
-**Workflow:** Prototype the planner in **Blood** -> measure real packages -> port to **Rust** if needed  
-**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
+**Target Hardware:** computers with 4 to 8 threads, such as ThinkPad T440p and T480 laptops, and small virtual machines  
+**Workflow:** Prototype the planner in **Blood** -> measure real packages -> measure on target hardware -> port to **Rust**  
+**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Milestone 4, many packages, is done: `hemod` pays off most with few jobs, and in packages where many files share headers. Next are benchmarks on the target hardware, which guide Milestone 5. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
 
 ---
 
@@ -18,12 +19,23 @@
 * **Same output:** Clang still does all parsing and code generation. The output matches a normal build only if the safety rules in section 5 are followed, so precompiled headers are off by default, and each package is compared before it gets any.
 * **Fall back when unsure:** anything not in the index goes to the real compiler unchanged.
 
+### Target Hardware
+`hemod` is for computers where building from source hurts: 4 to 8 threads, often older, with slower cores and less memory. There, compiling the same headers again for every file is a large part of a build.
+
+| | Used for | What it shows |
+|---|---|---|
+| **32 jobs** on a Ryzen 9 9950X3D | Development, comparisons, and a fast baseline that every change is checked against | The hardest case. Preparing the PCHs usually takes one to three seconds, however many cores there are, so small packages lose and only large ones with about 80 or more suitable files win clearly. |
+| **8 jobs** on the same computer | A first hint for the target | Five of the seven packages measured get faster, by 1.09x to 1.95x. `karchive` and `kcodecs` still lose. |
+| **Real computers with 4 to 8 threads** | The numbers that count | Not measured yet. That is the first task of Milestone 5. |
+
+The second line isn't the third. Eight jobs on the 9950X3D each have a fast core and much cache to themselves, while eight threads of a laptop share four cores. Building the PCH gets slower there as well, and so does everything it saves.
+
 ### Decision: No Daemon
 The first version of this plan had a background daemon that counted includes as compiles arrived. It was dropped on 2026-12-29 ([#9](https://github.com/implicitF/hemod/issues/9)): with 32 jobs, many compiles start before a daemon has learned anything, and it would add sockets, lifecycle handling and eviction. Milestone 0 got its whole gain without one.
 
-**Reconsider only if** the Milestone 4 benchmarks show:
-* important C++ packages with no build graph up front, or
-* so many flag groups that their PCHs don't fit in `/dev/shm`.
+It was to be reconsidered if Milestone 4 found either of two things. It didn't change the decision:
+* **Important C++ packages with no build graph up front** do exist: Firefox, LibreOffice, GCC, Boost, Node.js and ICU, for example. A daemon wouldn't help them, for the same reason as before: it learns which headers are shared only once most of the first compiles have started.
+* **So many flag groups that their PCHs don't fit in `/dev/shm`:** of 271 packages, only `digikam` came to the limit in "Guardrails", with 30 PCHs and 1.2 GB. The rules in section 5 leave out far more compiles than memory does.
 
 ---
 
@@ -31,9 +43,11 @@ The first version of this plan had a background daemon that counted includes as 
 
 ```text
 hemod/
+├── Makefile                # Builds and installs everything
 ├── bench/
 │   ├── m0/                 # Milestone 0: benchmark script and raw results
-│   └── m2/                 # Milestone 2: src_compile with and without hemod
+│   ├── m2/                 # Milestone 2: src_compile with and without hemod
+│   └── m4/                 # Milestone 4: survey, comparison and benchmark of many packages, with results
 ├── shim-c/                 # Milestone 1: hemocc and hemocc++, one small C program
 │   ├── Makefile
 │   └── src/
@@ -51,8 +65,8 @@ hemod/
 │       ├── record.blood    # Milestone 3: writes a record's lock, and compares a plan with it
 │       ├── run.blood       # Runs other programs. The tests replace it
 │       └── main.blood      # Puts it together
-├── planner-rust/           # Milestone 5, only if needed
-├── tests/                  # Wrapper, planner, hooks, and whole-package comparison
+├── planner-rust/           # Milestone 5
+├── tests/                  # Wrapper, planner, hooks, whole-package comparison, and a Gentoo VM
 ├── verified/               # One record per compared package version: the result, and its lock
 └── portage/
     ├── bashrc              # pre_src_compile / post_src_compile hooks and cleanup
@@ -132,7 +146,7 @@ Checked against Portage 3.0.83 ([#7](https://github.com/implicitF/hemod/issues/7
 | `objects`, `installed` | Every object, library and installed file of a build with and without `hemod`, with the same fixed build date. A difference in only the build ID is counted separately, because it is just a checksum of the rest. |
 | `calls` | For each compile that got a PCH, what every function calls and refers to with and without it, taken before Clang optimizes. This finds [#2](https://github.com/implicitF/hemod/issues/2) even where the optimizer hides it: if a source's own function loses to one from a PCH header and both do the same, the object stays the same. |
 | `exports` | The dynamic symbols of every program and library, and which of them a library it uses exports too. The loader would use only one of the two. |
-| `clang`, `cxxflags`, `use`, `commit` | How the package was built, for people to read. |
+| `clang`, `flags`, `use`, `hemod` | How the package was built, for people to read. |
 | from `lock` to `end` | What the result holds for. The planner checks this part. See below. |
 
 ### Records
@@ -150,7 +164,7 @@ A comparison only says something about the exact input it was made with. In test
 * **All or nothing:** one difference, and the whole package builds with Clang alone. The build log says what changed, and that the package has to be compared again.
 * **Not a difference:** the work directory, in arguments and in the package's own files; the build date in `SOURCE_DATE_EPOCH`; colours and line widths of messages; the paths of outputs. PCHs that this machine leaves out because of `-j` or little memory aren't one either: each compile that still gets a PCH gets the one that was compared.
 * **Files that the build itself makes** aren't in it, because they may not exist yet when the planner runs. They follow from files that are, from the package's other sources, and from the programs that make them.
-* **A record fits one kind of system.** An update of Clang, GCC, glibc, the kernel headers or Qt makes it stale, and so does another processor with `-march=native`. The ones in `verified/` are examples of what was compared for this project. `tests/compare-package.sh --record` makes one for yours.
+* **A record fits one system, not one kind of system.** An update of Clang, GCC, glibc, the kernel headers or Qt makes it stale, and so does another processor with `-march=native`. Other installed packages are enough, too: the virtual system of Milestone 4 has the same builds of Clang, glibc and Qt as the one that made the records, but no `dev-cpp/tbb`. libstdc++ reads TBB's headers if they are there, although nothing depends on them, so every KDE record was stale. That is right, because the compiles do read something else. The ones in `verified/` are examples of what was compared for this project. `tests/compare-package.sh --record` makes one for yours.
 * **A record has to be usable:** `tests/compare-package.sh` configures the package once more, without its fixed build date, and only keeps the record if that build would accept it. A package that writes the time into a header can't have one.
 * **Cost:** the check adds about 20 ms to the planner's 1.7 s for `kwidgetsaddons`, because it runs next to the search for headers. A stale record is noticed after 0.2 s, before any PCH is built.
 
@@ -168,15 +182,7 @@ A comparison only says something about the exact input it was made with. In test
 
 **Gentoo turns PCH off on purpose** in its `cmake`, `ecm` and `meson` eclasses. The `meson` one cites "consistent bugginess" in GCC's PCH support. `hemod` uses Clang's, but this is still a choice against the distribution's default, and problems in packages built this way shouldn't be reported to Gentoo ([#14](https://github.com/implicitF/hemod/issues/14)).
 
-Candidates, with only `kwidgetsaddons` measured so far:
-* `kde-frameworks/*`, `kde-plasma/*` and `dev-qt/*`
-* `net-libs/webkit-gtk`
-* `llvm-core/llvm`, which probably spends more of its time optimizing and so gains less. It can have several build directories.
-
-Not suitable, or unclear:
-* `app-office/libreoffice` doesn't use Ninja, so it would pass through.
-* `media-libs/mesa` is about three quarters C by source lines.
-* `dev-qt/qtwebengine` uses GN for part of its build, so its list of compiles may be incomplete.
+Which packages gain from it, and which must be left alone, is in [PACKAGES.md](PACKAGES.md).
 
 ---
 
@@ -251,6 +257,8 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 | `kwidgetsaddons` 6.32.0 | 85 of 92 | 11.41 s | 6.88 s | **1.66x** |
 | `solid` 6.32.0 | 84 of 104 | 13.25 s | 8.97 s | **1.48x** |
 
+  This was measured with a mistake: the builds with Clang alone also ran `hemod`'s hooks and the first part of the planner. Milestone 4 has corrected numbers.
+
 * **Output:** 8 packages that got a PCH were compared, with the same fixed build date (`SOURCE_DATE_EPOCH`) for both builds. In 7, every object and installed file was byte-identical without stripping anything, no function called anything else, and nothing was compiled again while installing. The eighth is `taglib`, see below. `exiv2` and `glibmm` came out identical too, but got no PCH.
 
 | Package | Compiles with a PCH |
@@ -294,31 +302,96 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 | `solid` 6.32.0 | 12.93 s | 8.83 s | **1.46x** |
 
   With `hemod`, both take as long as in Milestone 2, or slightly less. Clang alone was faster this time.
+
+  This was measured with a mistake: the builds with Clang alone also ran `hemod`'s hooks and the first part of the planner. Milestone 4 has corrected numbers.
 * **Tests:** `tests/plan.sh` changes one thing at a time in a small project, from a patched source to another build of Clang. Each time there must be no PCH, a reason, and the same objects as with Clang alone. `tests/portage.sh` and `tests/portage-root.sh` do the same through `ebuild` and `emerge`.
 * **Review:** it found that the first version could miss headers that only a compile reads (`zlib.h` in `karchive`) in packages that use CMake's `moc` support, because CMake's own steps name the same sources in Ninja's log. It also found that `-flto` could be added unnoticed. Both are fixed and have tests, and a separate script confirmed for two packages that the record has every file from Ninja's log except those the build makes.
 * **Not tested yet:** a real installed system, and a record made on one machine and used on another of the same kind.
 
 ---
 
-### Milestone 4: Many Packages
+### Milestone 4: Many Packages (done 2026-12-30)
 **Goal:** find out where `hemod` helps, where it doesn't, and whether it ever changes a program.
 
-* **Tasks:**
-  1. **Benchmarks on bare metal**, one build at a time, on the packages in [#10](https://github.com/implicitF/hemod/issues/10): many flag groups, heavy optimization, a small package, fewer jobs, and GCC without a PCH. Time the compile and install phases together.
-  2. **Compare** every package with a build without a PCH, and record the result.
-  3. **Tests in a Gentoo VM:** `hemod` installed and enabled the normal way, a full `/dev/shm`, killed builds and parallel builds.
-  4. **Decide** whether either reason to reconsider a daemon applies.
-* **Exit Criteria:** a tested list of packages that build faster with no differences in stripped objects, and a list of packages to leave alone. `taglib` 2.3.2-r1 is the first on the second list.
+* **What was done**, with the scripts in [`bench/m4`](../bench/m4) and the raw results next to them:
+  1. **Survey (`survey.sh`):** all 274 installed packages with C++ code that build with CMake or Meson were configured and planned. 271 have a plan. `cmake` and `numpy` don't use Ninja, and the newest Clang didn't configure in the scratch directory.
+  2. **Comparison (`compare-all.sh`):** every package that would get a PCH was built with and without it, except `hugin`, which doesn't build with Clang.
+  3. **Benchmarks (`bench.sh`):** compile and install phases together, one build at a time, on an otherwise idle desktop.
+  4. **Virtual machine (`tests/vm.sh`):** a Gentoo system with `hemod` installed and enabled the way the README says.
+* **Exit Criteria:** a tested list of packages that build faster with no differences in stripped objects, and a list of packages to leave alone.
+* **Result:** both lists are in [PACKAGES.md](PACKAGES.md). Of 135 packages, 121 are byte-identical with nothing stripped, and no function calls anything else. 14 are to be left alone, `taglib` among them. 16 of the 51 identical ones that were timed build at least 5% faster.
+
+**How far it reaches:** 5,217 of 45,889 compiles (11%) can use a PCH, in 135 of 271 packages. Nearly all of the packages that gain are KDE's. LLVM, Clang, OpenCV, Mesa, `spirv-tools`, `poppler` and `qtbase` get none. The most common reasons:
+
+| Compiles | Packages | Reason |
+|---|---|---|
+| 10,609 | 98 | include a file that the build makes, such as TableGen's in LLVM ([#28](https://github.com/implicitF/hemod/issues/28)) |
+| 8,737 | 41 | a project header has a pragma that can change code |
+| 5,025 | 188 | fewer than 3 similar compiles |
+| 4,191 | 168 | generated sources, such as `moc` output |
+| 1,973 | 52 | a project header sets a macro that the PCH's headers use |
+| 1,813 | 81 | set a macro before their last system include |
+
+Relaxing the first two was tried and gains almost nothing, because most of those sources then fail another rule. A few packages get no PCH only because of an option that the key doesn't know ([#33](https://github.com/implicitF/hemod/issues/33)).
+
+**Where it pays off:** on this processor, only in packages where many compiles share a PCH. At 32 jobs, all ten identical packages with 80 or more of them are faster, by 1.36x in the middle, from 1.04x to 1.66x. With 40 to 79 it is about even, and with fewer most get slower, down to 0.65x for `kcodecs`. Planning and building the PCHs usually takes one to three seconds, up to ten in `digikam`, and compiles that could use one wait for it. The allowlist therefore matters for speed too: only enable what was measured. A rule in the planner that skips small packages could help ([#26](https://github.com/implicitF/hemod/issues/26)).
+
+**The cases from [#10](https://github.com/implicitF/hemod/issues/10)**, median of 2 to 5 rounds:
+
+| Case | Package | Clang | With `hemod` | Speedup | For comparison |
+|---|---|---|---|---|---|
+| Suits it well | `kwidgetsaddons` | 12.0 s | 7.4 s | **1.62x** | GCC 13.4 s |
+| | `solid` | 14.0 s | 9.8 s | **1.42x** | GCC 16.3 s |
+| 8 jobs instead of 32 | `kwidgetsaddons` | 21.8 s | 11.2 s | **1.95x** | 1.62x with 32 jobs |
+| | `solid` | 23.4 s | 13.7 s | **1.71x** | 1.42x with 32 jobs |
+| | `kcoreaddons` | 12.7 s | 10.3 s | 1.23x | 0.97x with 32 jobs |
+| | `kpeople` | 9.7 s | 7.3 s | 1.34x | 1.06x with 32 jobs |
+| | `kconfig` | 12.6 s | 11.6 s | 1.09x | 0.94x with 32 jobs |
+| | `kcodecs` | 4.3 s | 4.6 s | 0.95x | 0.65x with 32 jobs |
+| | `karchive` | 4.3 s | 5.0 s | 0.87x | 0.72x with 32 jobs |
+| Many flag groups | `kio` (fails the comparison) | 36.2 s | 33.2 s | 1.09x | GCC 45.7 s |
+| | `plasma-workspace`, 21 PCHs | 129.2 s | 124.1 s | 1.04x | |
+| Not Qt | `qpdf` | 13.3 s | 11.5 s | 1.16x | GCC 17.0 s |
+| The package's own PCH | `ktexteditor` | 21.8 s | 14.8 s | 1.47x | its own: 12.8 s |
+| | `kcoreaddons` | 7.8 s | 8.0 s | 0.97x | its own: 6.8 s |
+
+* **Fewer jobs gain more, and that is the case `hemod` is for** (see "Target Hardware" in section 1). All seven packages measured with 8 jobs did better than with 32. Five are faster than Clang alone, by 1.09x to 1.95x, where with 32 jobs three were. `karchive` and `kcodecs`, with 7 and 11 compiles, still lose.
+* **GCC**, which Gentoo uses by default, took 12 to 27% longer than Clang alone in all six packages where it was measured.
+* **A package's own PCH is faster than `hemod`** in both packages that were tried, because it is a step in the build graph and also covers generated sources and `QDebug`, which `hemod` leaves out to keep the program the same (rule 4). Those builds weren't compared for differences, and Gentoo turns such PCHs off on purpose ([#14](https://github.com/implicitF/hemod/issues/14)).
+* **LLVM** was meant to be the case with heavy optimization, but gets no PCH at all. A package without one can't have a record, so `hemod` costs it nothing.
+* **The numbers of Milestones 2 and 3 were slightly too good.** Their builds with "Clang alone" also ran `hemod`'s hooks and the first part of the planner, because the benchmark left its earlier line in `package.env`. The table above replaces them. It also counts the install phase, which they didn't, so the times can't be compared directly.
+
+**What the comparison found:** of the packages it refused, `gwenview`, `kio`, `digikam` and `taglib` install a library that differs. All four are cases of rule 4: a source sees a declaration that it didn't include. In the first three it is a class that the source only declares, such as `class QUrl;`, about which Qt then stores more. No rule in the planner would have caught them, so comparing each package stays necessary ([#2](https://github.com/implicitF/hemod/issues/2)). One case was a mistake in the planner and is fixed: `baloo` got Qt's version tag from the PCH, because three sources only include `<QtTypes>` ([#30](https://github.com/implicitF/hemod/issues/30)).
+
+**In the virtual machine**, all 36 checks pass: three packages at once with records made there, `/dev/shm` with too little room and completely full, builds stopped with SIGTERM and SIGKILL, a changed system header, and `hemod` removed while it was enabled. The installed files were the same each time. A record from another system was refused, as intended.
+
+**One failure without an explanation:** in one of about 80 runs of `tests/portage-root.sh`, the cleanup left its directories in `/dev/shm`. The next build with `hemod` removes such a directory ([#32](https://github.com/implicitF/hemod/issues/32)).
+
+**Not tested yet:** a hardened profile, other versions of Clang, a real installed system over a longer time, and packages that this system doesn't have.
 
 ---
 
-### Milestone 5: Rust Port, If Needed
-**Goal:** a planner for daily use, if Milestone 4 shows the Blood version isn't good enough for it. Blood's README calls the language early pre-alpha.
+### Milestone 5: Target Hardware and Rust Port
+**Goal:** a planner for daily use on the target hardware. Blood's README calls the language early pre-alpha, and on a slow processor with little memory, what the planner needs matters more.
+
+**What the planner needs today**, with 8 jobs on the 9950X3D:
+
+| Package | Whole planner run | The planner itself | Clang, building and testing the PCHs |
+|---|---|---|---|
+| `kwidgetsaddons`, 92 compiles | 2.2 s | 0.06 s of processor time, 8 MB | 2.1 s, up to about 300 MB |
+| `ktexteditor`, 164 compiles | 3.7 s | 0.11 s, 11 MB | 3.4 s, up to about 340 MB |
+| `digikam`, 2,361 compiles | 10.6 s | 3.3 s, 393 MB | 32 s, up to about 2 GB |
+
+These were measured next to other work, so the times are rough. A port to Rust can only shrink the third column. That helps large packages. For the others, the time goes into Clang, and only fewer or smaller PCHs would change it.
 
 * **Tasks:**
-  1. Port `hemod-plan` to Rust with the same index format, so the wrapper doesn't change.
-  2. Run both planners on every Milestone 4 package and compare their indexes.
-* **Exit Criteria:** both planners give the same index, and full KDE and LLVM updates complete with the Rust one.
+  1. **Measure on target hardware first** ([#31](https://github.com/implicitF/hemod/issues/31)), on a real laptop or with the 9950X3D limited to it: 4 or 8 threads on 2 or 4 cores that share them, and 8 GB of memory. `-j8` alone isn't enough. Use the packages in [PACKAGES.md](PACKAGES.md), and record time and memory of the planner and of Clang separately.
+  2. **Count the comparison.** It takes at least two builds, so for a single computer `hemod` only pays off if the same version is built several times: about four for `kwidgetsaddons` with 8 jobs. Find out whether a fast computer can make the records for a slow one with the same packages and flags. So far they only fit the system they were made on.
+  3. **Check the limits for few jobs.** The planner builds at most one PCH per job. With 8 jobs instead of 32, `digikam` gets 482 compiles with a PCH instead of 1,046.
+  4. Decide from those results which small packages to skip ([#26](https://github.com/implicitF/hemod/issues/26)), and what the port should improve.
+  5. Port `hemod-plan` to Rust with the same index format, so the wrapper doesn't change.
+  6. Run both planners on every Milestone 4 package and compare their indexes.
+* **Exit Criteria:** results from target hardware, both planners give the same index, the Rust one needs less time and memory for large packages, and full KDE and LLVM updates complete with it.
 
 ---
 

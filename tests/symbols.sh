@@ -23,6 +23,8 @@ object() { clang++ -O2 -w -c p/e.cpp -o e1.o; clang++ -O2 -w -include-pch "$SHM"
 echo "calls"
 printf '#include <vector>\nint e(std::vector<int> &v) { return v[1]; }\nconst char *s() { return "text"; }\n' > plain.cpp
 out=$(check plain.cpp); has "nothing changes" "$out" "5 compiles with a PCH, "; has "... and it says so" "$out" ", 0 changed"$'\n'"rc 0"
+mkdir p/data; echo "rule cxx" > p/data/build.ninja; out=$("$ROOT/tests/symbols.py" calls "$SHM/p" p/b p/data; echo "rc $?")
+has "a broken build.ninja, such as a package's test data, is left out" "$out" "5 compiles with a PCH, "; has "... and does no harm" "$out" ", 0 changed"$'\n'"rc 0"
 printf '#include <vector>\nstatic float fabs(float x) { return x < 0 ? -x : x; }\nfloat f(double v) { return fabs(v); }\n' > own.cpp
 out=$(check own.cpp); has "a function that loses to one from the C library" "$out" "f(double): uses llvm.fabs.f64 with the PCH, and fabs(float)"; has "... fails" "$out" "rc 1"
 is "... and the object differs too" "$(object)" different

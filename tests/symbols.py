@@ -79,8 +79,10 @@ def calls(plan_dir, build_dirs):
     env.pop("HEMOD_DIR", None)
     jobs = []
     for d in build_dirs:
-        db = subprocess.run(["ninja", "-t", "compdb"], cwd=d, check=True, capture_output=True, text=True).stdout
-        for entry in json.loads(db):
+        db = subprocess.run(["ninja", "-t", "compdb"], cwd=d, capture_output=True, text=True)
+        if db.returncode: # not a build, such as test data of a package. The planner leaves it out too
+            continue
+        for entry in json.loads(db.stdout):
             if "hemocc++" not in entry["command"]:
                 continue
             argv = shlex.split(entry["command"])

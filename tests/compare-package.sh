@@ -37,12 +37,13 @@ B=$W/tmp/portage/$CAT/$PF draft=$C/verified/$CAT/$PF.txt
 
 # build VARIANT NAME: leaves the build in $B, and its checksums in $W/NAME.sums
 build() {
-	{ with "$1" clean configure && { [[ $1 != hemod ]] || write_record "$draft" || touch "$W/norecord"; } && with "$1" compile install; } > "$W/$2.log" 2>&1 || { tail -40 "$W/$2.log"; echo "$2 build failed"; exit 1; }
+	{ with "$1" clean configure && { [[ $1 != hemod ]] || write_record "$draft" || touch "$W/norecord"; } && with "$1" compile && touch "$W/compiled" && with "$1" install; } > "$W/$2.log" 2>&1 || { tail -40 "$W/$2.log"; echo "$2 build failed"; exit 1; }
 	( cd "$B" && find work image -type f \( -path 'image/*' -o -name '*.o' -o -name '*.so*' \) -print0 | sort -z | xargs -0 sha256sum -z | tr '\0' '\n'
 	  find image -printf '%y %m %l  links and permissions of %p\n' | sort
 	  # Static libraries also store timestamps, so compare what is in them.
 	  find work -type f -name '*.a' -print | sort | while read -r a; do
 		[[ $(head -c 7 "$a") == "!<arch>" ]] && echo "$( { ar t "$a"; ar p "$a"; } | sha256sum | cut -d' ' -f1)  $a"; done ) > "$W/$2.sums"
+	find "$B/work" -name '*.o' -newer "$W/compiled" | wc -l > "$W/$2.again" # a few packages do this with any compiler
 	grep -rlF "$BIN/hemocc++" --include=build.ninja --include=Makefile --include='*.cmake' "$B/work" | wc -l > "$W/$2.uses"
 }
 # differ NAME: the files that differ from the first build, in $W/NAME and $W/clang
@@ -79,7 +80,7 @@ exports=$("$ROOT/tests/symbols.py" exports "$W/clang/image" "$W/hemod/image"); e
 
 objects=$(grep -c '\.o$' "$W/hemod.sums") installed=$(grep -c '^[0-9a-f]*  image/' "$W/hemod.sums")
 echo "$CAT/$PF: $objects objects, $installed installed files, ${s1}s and $((s2 - s1))s"
-[[ ! -s $W/plan ]] || { cut -c1-300 "$W/plan"; no "no compile had to be repeated" test -s "$W/failed"; }
+[[ ! -s $W/plan ]] || { cut -c1-300 "$W/plan"; no "no compile had to be repeated" test -s "$W/failed"; [[ ! -s $W/failed ]] || cut -c1-400 "$W/failed" | head -5; }
 no "the planner could write a record" test -e "$W/norecord"; [[ ! -e $W/norecord ]] || tail -3 "$W/draft/log"
 no "... and the build found everything as in it" grep "^  stale: " "$W/plan"
 [[ ! -e $W/fresh.plan ]] || is "... and so does a build at another time" "$(grep "^  stale: " "$W/fresh.plan"; read -r n _ < "$W/fresh.plan"; echo "$n")" "$planned"
@@ -104,7 +105,7 @@ if [[ $planned -gt 0 ]]; then
 	is "no function calls something else because of a PCH" "${calls_rc}" 0
 fi
 is "the dynamic symbols are the same" "$exports_rc" 0
-is "nothing is compiled again while installing" "$(sed '1,/^>>> Install/d' "$W/hemod.log" | grep -c "hemocc.* -c ")" 0
+is "installing compiles nothing that it doesn't compile with Clang alone" "$(cat "$W/hemod.again")" "$(cat "$W/clang.again")"
 is "nothing left in /dev/shm" "$(ls "$SHM/")" ""
 echo "calls: $calls" | cut -c1-600; echo "exports: $exports"
 
