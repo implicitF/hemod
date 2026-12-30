@@ -1,7 +1,7 @@
 package    kde-frameworks/solid-6.32.0
 result     pass
 date       2026-12-30
-hemod      4069893f193f
+hemod      a11a4288582a
 clang      23.1.6, libstdc++ from GCC 16
 flags      -march=znver5 -mno-rdseed -mshstk -O2 -pipe
 use        none
@@ -12,12 +12,12 @@ installed  112 compared, 0 differ in the build ID, 0 in anything else
 calls      84 compiles with a PCH, 30037 functions and variables, 0 changed
 exports    2 programs and libraries, 1118 dynamic symbols, 0 changed, 0 also in a library they use
 
-lock       1
+lock       2
 compiler   clang version 23.1.6
 program    cd94ded1b84e832cd8d397475fa2f3d2193288cf2611737177378b101dcf069b /usr/lib/llvm/23/bin/clang-23
 program    affbdd13f6793c644d070418c16b992d847fc397b360626e31bd799410970c84 /usr/lib/llvm/23/lib64/libLLVM.so.23.1
 program    4d97b8a2b4ed3d8e58b27d426d29e4ffc900d87b0087aa1bb6a3a0e1b20eea60 /usr/lib/llvm/23/lib64/libclang-cpp.so.23.1
-pch        84 compiles, 26 headers, 638 files
+pch        84 sources, 26 headers, 638 files
 args       -cc1 -triple x86_64-pc-linux-gnu -O2 -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -mrelocation-model pic -pic-level 2 -fhalf-no-semantic-interposition -mframe-pointer=none -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -target-cpu znver5 -target-feature -rdseed -target-feature +shstk -debugger-tuning=gdb -fdebug-compilation-dir=WORK/solid-6.32.0_build -fcoverage-compilation-dir=WORK/solid-6.32.0_build -resource-dir /usr/lib/llvm/23/bin/../../../../lib/clang/23 -include /usr/include/gentoo/fortify.h -include /usr/include/gentoo/maybe-stddefs.h -isystem WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include -isystem /usr/include/qt6/QtCore -isystem /usr/include/qt6 -isystem /usr/lib64/qt6/mkspecs/linux-g++ -isystem /usr/include/qt6/QtXml -isystem /usr/include/qt6/QtGui -isystem /usr/include/libmount -isystem /usr/include/blkid -isystem /usr/include/qt6/QtDBus -D HAVE_DBUS -D KF6Solid_EXPORTS -D QT_CORE_LIB -D QT_DBUS_LIB -D QT_DEPRECATED_WARNINGS_SINCE=0x70000 -D QT_DISABLE_DEPRECATED_BEFORE=0x60b00 -D QT_GUI_LIB -D QT_NO_CAST_FROM_ASCII -D QT_NO_CAST_FROM_BYTEARRAY -D QT_NO_CAST_TO_ASCII -D QT_NO_DEBUG -D QT_NO_FOREACH -D QT_NO_KEYWORDS -D QT_NO_NARROWING_CONVERSIONS_IN_CONNECT -D QT_NO_URL_CAST_FROM_STRING -D QT_STRICT_ITERATORS -D QT_USE_QSTRINGBUILDER -D QT_XML_LIB -D SOLID_DEPRECATED_WARNINGS_SINCE=0x0 -D SOLID_DISABLE_DEPRECATED_BEFORE_AND_AT=0x0 -D _GNU_SOURCE -D _LARGEFILE64_SOURCE -I WORK/solid-6.32.0_build/src/solid -I WORK/solid-6.32.0/src/solid -I WORK/solid-6.32.0/src/solid/devices -I WORK/solid-6.32.0/src/solid/devices/frontend -I WORK/solid-6.32.0/src/solid/.. -I WORK/solid-6.32.0_build/src/solid/.. -D QT_NO_DEBUG -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16 -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/x86_64-pc-linux-gnu -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/g++-v16/backward -internal-isystem /usr/lib/llvm/23/bin/../../../../lib/clang/23/include -internal-isystem /usr/lib/llvm/23/bin/../include/x86_64-pc-linux-gnu -internal-isystem /usr/local/include -internal-isystem /usr/lib/gcc/x86_64-pc-linux-gnu/16/../../../../x86_64-pc-linux-gnu/include -internal-externc-isystem /include -internal-externc-isystem /usr/include -Wno-gnu-zero-variadic-macro-arguments -Wall -Wextra -Wcast-align -Wchar-subscripts -Wformat-security -Wno-long-long -Wpointer-arith -Wundef -Wnon-virtual-dtor -Woverloaded-virtual -Werror=return-type -Werror=init-self -Werror=undef -Wvla -Wdate-time -Wzero-as-null-pointer-constant -pedantic -std=c++20 -fdeprecated-macro -fvisibility=hidden -fvisibility-inlines-hidden -fno-operator-names -stack-protector 2 -fstack-clash-protection -fcf-protection=full -fgnuc-version=4.2.1 -fno-implicit-modules -fskip-odr-check-in-gmf -vectorize-loops -vectorize-slp -fdwarf2-cfi-asm -x c++
 header     QCoreApplication
 header     QFile
@@ -45,90 +45,90 @@ header     QtCore/QStringList
 header     functional
 header     optional
 header     sys/types.h
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakebattery.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakeblock.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakecamera.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakecdrom.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakedevice.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakedeviceinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakegenericinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakemanager.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakenetworkshare.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakeopticaldisc.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakeportablemediaplayer.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakeprocessor.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakestorage.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakestorageaccess.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakevolume.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fstab/fstabdevice.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fstab/fstabmanager.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fstab/fstabnetworkshare.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fstab/fstabstorageaccess.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/fstab/fstabwatcher.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/dbus/kdeconnect_daemon_interface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/dbus/kdeconnect_device_battery_interface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/dbus/kdeconnect_device_interface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/kdeconnectbattery.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/kdeconnectdevice.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/kdeconnectdeviceinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/kdeconnectmanager.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/kdeconnectportablemediaplayer.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/shared/rootdevice.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udev/cpuinfo.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udev/udevblock.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udev/udevcamera.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udev/udevdevice.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udev/udevdeviceinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udev/udevgenericinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udev/udevmanager.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udev/udevportablemediaplayer.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udev/udevprocessor.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udisks2/dbus/manager.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksdevice.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksdeviceinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksgenericinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksmanager.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksopticaldisc.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksopticaldrive.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksstoragedrive.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksstoragevolume.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/upower/upowerbattery.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/upower/upowerdbusinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/upower/upowerdevice.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/upower/upowerdeviceinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/upower/upowergenericinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/backends/upower/upowermanager.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/battery.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/block.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/camera.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/deviceinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/genericinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/networkshare.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/opticaldisc.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/opticaldrive.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/portablemediaplayer.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/predicate.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/processor.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/storageaccess.cpp
-source     WORK/solid-6.32.0/src/solid/devices/frontend/storagevolume.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/battery.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/block.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/camera.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/device.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/deviceinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/devicemanager.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/genericinterface.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/networkshare.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/opticaldisc.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/opticaldrive.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/portablemediaplayer.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/processor.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/storageaccess.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/storagedrive.cpp
-source     WORK/solid-6.32.0/src/solid/devices/ifaces/storagevolume.cpp
-source     WORK/solid-6.32.0/src/solid/devices/predicateparse.cpp
-source     WORK/solid-6.32.0/src/solid/devices/solidnamespace.cpp
-source     WORK/solid-6.32.0_build/src/solid/ECMQmLoader-solid6_qt.cpp
+source     b00f4f327cf1577e1a4e0adead02af2859edd54cc81e6ba51d62fb68d41175d2 WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakebattery.cpp
+source     5d75c98e0ebd00723c833bb7c2138390fa4f7bf198cfdd07aee38f1688a7fac2 WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakeblock.cpp
+source     7f57b5f73198bd680b241fefd2ec9a6a953ebc239e65a7f2414809394ad2383b WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakecamera.cpp
+source     addd1c1b37f16d607d8fa57a8dff96bde4f23b5b979a4dc3bc58e8d72ab6dfeb WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakecdrom.cpp
+source     ebcd6a4f68049d935d0c2aa5e56779682ebd86bdc3980d559a9b4dcd4c219b0c WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakedevice.cpp
+source     d1c985171f66ac2353db9432abc5d1ce2dc2b0e071d94310a75340e0b328372f WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakedeviceinterface.cpp
+source     ac06d31fc3d530d5241fb8945f590cf4288577d6240aebd72be83d60e22be756 WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakegenericinterface.cpp
+source     7aa0b5d3c356c88a3fb125831e471e5a62447045dd916bef9fa1696eec03aca5 WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakemanager.cpp
+source     f8272cf48d5c5910818ec9697b9b84066bc55de90f48e4170a2d4dc6f57438ad WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakenetworkshare.cpp
+source     cf95eb9c73a41e4c69daf6310901b33ba88b9bb333242a700d3eb3f1ba49d133 WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakeopticaldisc.cpp
+source     2273bbeaea2c8a0fb72e3cd456886c9c174b62afa9146e8db01fe5197f42e776 WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakeportablemediaplayer.cpp
+source     3517a576e6f3c5f3f9a96b61de24cb65cbf5d2e968e621cfdbdc3f2453cbfb8a WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakeprocessor.cpp
+source     7430b437057cba08f308a0b933004bf866cc4236c9eaaa6607dda66f6b703726 WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakestorage.cpp
+source     18709b19b30c6f3110677e3db03c1cc69147854449c02a93457e69a864852e15 WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakestorageaccess.cpp
+source     3e1ca73547d266e64c273efe18c2fbf3f000c9fbd892755bc285e30e9190106b WORK/solid-6.32.0/src/solid/devices/backends/fakehw/fakevolume.cpp
+source     a4ce4ac83fcf48c3493186405f08bec217d996765f9b98cfffeed8d50b09572e WORK/solid-6.32.0/src/solid/devices/backends/fstab/fstabdevice.cpp
+source     eb17e57f668949135b8356b0f13d6aaad3827ca7661e909acdfa2e66f240b714 WORK/solid-6.32.0/src/solid/devices/backends/fstab/fstabmanager.cpp
+source     4fd9de28e71ce52efb5b9a2af52a12dd12346f25753cb97e356ba80990c5d21c WORK/solid-6.32.0/src/solid/devices/backends/fstab/fstabnetworkshare.cpp
+source     6092e5fa6a3649dff309df4cb884fa43e8241c3193811289d9d742747a9d1264 WORK/solid-6.32.0/src/solid/devices/backends/fstab/fstabstorageaccess.cpp
+source     27b7d6271514a66b0989f0390c823d99c2adcacb94c9cd3d6ad33329a84ffd15 WORK/solid-6.32.0/src/solid/devices/backends/fstab/fstabwatcher.cpp
+source     8bbb5b9ad0abe0cb2be4124437a7d22cf717d46505357c1612898e2f5dbc6b40 WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/dbus/kdeconnect_daemon_interface.cpp
+source     f34ec96cf83eb91963d4b6db32e109751f8c6eb6f6b8e9747b394f0ca1db7af6 WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/dbus/kdeconnect_device_battery_interface.cpp
+source     aec11464c61bc4de947944c12706202b43e0257087bfe03b1cd7609fe7763dd9 WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/dbus/kdeconnect_device_interface.cpp
+source     90e22550a576668a2dd5d5a65b89f8f26f214f70106fcafc210403e0ad9987bc WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/kdeconnectbattery.cpp
+source     1f5d25a30d86d462101652235e1ad614be740c29abbaa7e4e1411b0d498dcc18 WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/kdeconnectdevice.cpp
+source     ff6959f9dd38834f84318314a4aa394a162f18f7d00184b615615e84c99a4e6c WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/kdeconnectdeviceinterface.cpp
+source     0a7fb13f505e9424090ac2235935e242b1b90c2e74ad817c773aa57bd148e60a WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/kdeconnectmanager.cpp
+source     87aaab3668269823e39155bcff8fc0cc0dfd77c15c28c353ee9fe02a3d6bfaf6 WORK/solid-6.32.0/src/solid/devices/backends/kdeconnect/kdeconnectportablemediaplayer.cpp
+source     c59a93cf37d75e74bb67c08086fa4d47d5e08400e245eda2885251e03ef00de0 WORK/solid-6.32.0/src/solid/devices/backends/shared/rootdevice.cpp
+source     71520e9109095111a43beede86ab1aec5d933552ba58673f6caf453c455ce2bc WORK/solid-6.32.0/src/solid/devices/backends/udev/cpuinfo.cpp
+source     2abd4c0d2b1d54a4534ace5264120aec2d949d4876932d7694eebbd8428f2da4 WORK/solid-6.32.0/src/solid/devices/backends/udev/udevblock.cpp
+source     8b2a6c9456359d975447edd6402041091f19ddfbba0c0ceffd773fc989f827f4 WORK/solid-6.32.0/src/solid/devices/backends/udev/udevcamera.cpp
+source     b5dc178205a26432656a532e3db8149cc9348cf8b5984798713cd790e2e696d9 WORK/solid-6.32.0/src/solid/devices/backends/udev/udevdevice.cpp
+source     e92251df3d2419b9bb1f2c171579c92673944e1ba7744b519cf720bd87a67fe3 WORK/solid-6.32.0/src/solid/devices/backends/udev/udevdeviceinterface.cpp
+source     b570e07fd955599c0aa899c6e2abfb59c8d1b35c09725c03c09543f10355bff5 WORK/solid-6.32.0/src/solid/devices/backends/udev/udevgenericinterface.cpp
+source     b6d7940024b015d038b44307ac79a85da1763df25a9a6d29c954259528426842 WORK/solid-6.32.0/src/solid/devices/backends/udev/udevmanager.cpp
+source     fa53d14fdc906035a925aa41a027b960293d026b4aaee75df4c6856d8bb6c2b0 WORK/solid-6.32.0/src/solid/devices/backends/udev/udevportablemediaplayer.cpp
+source     bdd251629a41b0b0b381ca22ca70fd863b5ea9c82bcd8e577c176fa41e358837 WORK/solid-6.32.0/src/solid/devices/backends/udev/udevprocessor.cpp
+source     b8a386a1334381952be5ba37501b0c852d8aa4e0b2d41828aad8d18813ca5f0f WORK/solid-6.32.0/src/solid/devices/backends/udisks2/dbus/manager.cpp
+source     aa032b3a436b8334dcf32b49eb4cb53862be024c60e63dff4fcf78dcd3aa9691 WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksdevice.cpp
+source     331448413dcc91de34a7003d36e2411304b207cb8635ab57fb62a98a4a53e1e7 WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksdeviceinterface.cpp
+source     fe6a12246aa87fe8a373ebfa25a39857bd1e14ee57f6edc5a15e4e2d1264e36e WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksgenericinterface.cpp
+source     f8579cea6370a9955f1e83319e28b8433c8a9df02a7239885e4af52b8dcfa57f WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksmanager.cpp
+source     961811009071c79e62cea6a72067cd7b7e63eceb4073a018913da3a142faae4c WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksopticaldisc.cpp
+source     1b731925816c443c41990e259151a57700421dc6cea549da2f5d6310c8f2822f WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksopticaldrive.cpp
+source     26380ef4b319fb72e156c7083ac628c7391fd8af3b856468622ddcedaed16f6e WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksstoragedrive.cpp
+source     de161828094f98f34d4ee856be63c5df02cb06161bc996ed51a3a58da7295eaa WORK/solid-6.32.0/src/solid/devices/backends/udisks2/udisksstoragevolume.cpp
+source     a73628e380a8b15254dfcbba75901f767c9b86450941eecc793efcf8e9a02188 WORK/solid-6.32.0/src/solid/devices/backends/upower/upowerbattery.cpp
+source     f882e1e79eb682dc9b1cce4567b8c90d25d71f323c45fa252157c1180b9f11ba WORK/solid-6.32.0/src/solid/devices/backends/upower/upowerdbusinterface.cpp
+source     b3ee0a47aaad113c0cd6af3aacb4f9813f654942c6707b56deecffd0a3f46364 WORK/solid-6.32.0/src/solid/devices/backends/upower/upowerdevice.cpp
+source     b588da917e7ea983bea5722996ac619521e63516eaef4b2275f6ba0718e2803e WORK/solid-6.32.0/src/solid/devices/backends/upower/upowerdeviceinterface.cpp
+source     78f071cbc90f2e94e35586541676c20ed40e2ce64ce78e7c661a1f80e22fba77 WORK/solid-6.32.0/src/solid/devices/backends/upower/upowergenericinterface.cpp
+source     12f3bd9efd80d1d17026c06917808d0b0c18f0cfbbec4168752c042cbd670a85 WORK/solid-6.32.0/src/solid/devices/backends/upower/upowermanager.cpp
+source     fb52b944a402475347ee2a86d91c4e9519f5a1e1e1aacdc7f07b941319dc8bc1 WORK/solid-6.32.0/src/solid/devices/frontend/battery.cpp
+source     7c7434b75d5d111752890cca4dfea2aa68a576c36dc7358444cb547ea50a76aa WORK/solid-6.32.0/src/solid/devices/frontend/block.cpp
+source     8b28096b369ebd61ea9068d4b8adaf1e2afc1cc3c84350533317c93d5e2f2642 WORK/solid-6.32.0/src/solid/devices/frontend/camera.cpp
+source     80de34e581ed7adf1593a823fc87cc78c1de7c9d8fba72ef13750010a45012c8 WORK/solid-6.32.0/src/solid/devices/frontend/deviceinterface.cpp
+source     8ba4f04ef618ada71d5455d43db629428ef0003e9675aaad9582efdace8747c6 WORK/solid-6.32.0/src/solid/devices/frontend/genericinterface.cpp
+source     e73a693ebc3d33379d238124ea90fb0b3634da456e662cf7563eec2bdab7bef3 WORK/solid-6.32.0/src/solid/devices/frontend/networkshare.cpp
+source     c57a855be8472a7f1ae637251f401d95d98d4693eef420c285592cacb6fda357 WORK/solid-6.32.0/src/solid/devices/frontend/opticaldisc.cpp
+source     2f6d7bb9fc0e7e4acf2510812b951e4001daee481691ee8ea368285d0eb86936 WORK/solid-6.32.0/src/solid/devices/frontend/opticaldrive.cpp
+source     5d5ae4b96db81c075f813ffa13374371c4bd11a567f420d4f03c347d3b1cf34e WORK/solid-6.32.0/src/solid/devices/frontend/portablemediaplayer.cpp
+source     60ec53bf3146a006eb0c82f091d563eb434dc9d57b826d12592844421faf0bb4 WORK/solid-6.32.0/src/solid/devices/frontend/predicate.cpp
+source     8327395e00d8994c2b6dad8d8b0a9f3bfc8db2226cb31332661cf12c8474ffeb WORK/solid-6.32.0/src/solid/devices/frontend/processor.cpp
+source     4b43267c004db49cffa5bc75f1f0dbac380bf7483606a3c4a64ac4b8195778e1 WORK/solid-6.32.0/src/solid/devices/frontend/storageaccess.cpp
+source     328aff60ac8304ec9fdcc090d48bc7f11b633a294a143875fe629fa7c7fa0a39 WORK/solid-6.32.0/src/solid/devices/frontend/storagevolume.cpp
+source     9da92525c014131a7753ad60a7a917d4d56a86f52a6a8cab618924a820036767 WORK/solid-6.32.0/src/solid/devices/ifaces/battery.cpp
+source     87bb5c8f5f00957e342179c98ac44b33e5b84355984ada4f72f81b0a084c16a0 WORK/solid-6.32.0/src/solid/devices/ifaces/block.cpp
+source     be5a27c9663d0bd6bca84859c21753a3849c98758b5b7fd473d3462ee1db6d89 WORK/solid-6.32.0/src/solid/devices/ifaces/camera.cpp
+source     fbef92c8df9f5198f60b5c671f5c6630ba39a00f255c29a55cb38ec5959e5edf WORK/solid-6.32.0/src/solid/devices/ifaces/device.cpp
+source     979d6f1044aa95d81418e12e9b4a06106de75968d67b0f6bdbb4ff2bee244a45 WORK/solid-6.32.0/src/solid/devices/ifaces/deviceinterface.cpp
+source     b87e1a3cf6c42ef33104161be525452f8721703c4ef9121d706fe0f9a34c2ca3 WORK/solid-6.32.0/src/solid/devices/ifaces/devicemanager.cpp
+source     085b517683e1359c7d095f51c64f15957a6472edb6755a4397690a7278dc2ed5 WORK/solid-6.32.0/src/solid/devices/ifaces/genericinterface.cpp
+source     866da0a199b29f4cd8c275f4ba88c71877d8aa613edda2ed644df64599edf58d WORK/solid-6.32.0/src/solid/devices/ifaces/networkshare.cpp
+source     2c856b8e7ecc72db6158428691bedc1854c44c859c05d861d46d0eac310de304 WORK/solid-6.32.0/src/solid/devices/ifaces/opticaldisc.cpp
+source     92b5696897600802b8dd196d8cc72b6b89e30c662e022af0fa3d0cd1017daf58 WORK/solid-6.32.0/src/solid/devices/ifaces/opticaldrive.cpp
+source     0397199260f9929f74a799cf8a33a22dde4d3ec50749567b110e64efa9557272 WORK/solid-6.32.0/src/solid/devices/ifaces/portablemediaplayer.cpp
+source     effc9616d13a136ac2bb18820392bc16b0f3d89158754a66b6bde68f496352d4 WORK/solid-6.32.0/src/solid/devices/ifaces/processor.cpp
+source     669e46d5e3c0f7bdd1b54d692a1f50ce5b9113a92e0435322d94c9d6d1dca215 WORK/solid-6.32.0/src/solid/devices/ifaces/storageaccess.cpp
+source     d61be64ef023ccaa67819a3b680018deffa9cfada7f08caf0352dbd6021ef586 WORK/solid-6.32.0/src/solid/devices/ifaces/storagedrive.cpp
+source     58e27cb793ad3566a0e4fb1205a247efda94d65a49f480b8c8c01b9bd8440722 WORK/solid-6.32.0/src/solid/devices/ifaces/storagevolume.cpp
+source     89f2d067c8d60b5d46cc225e10849bcb7c8c60a1f51751ae129a14dc26586067 WORK/solid-6.32.0/src/solid/devices/predicateparse.cpp
+source     67ef1feb0d4106e426ff69abeabf0eaa678e439d8fa40d02b95c706b67eb1b6f WORK/solid-6.32.0/src/solid/devices/solidnamespace.cpp
+source     322c3b3d1c0654e1af486293ed482b5a4ca647c8798508eebe26990d0486b3b8 WORK/solid-6.32.0_build/src/solid/ECMQmLoader-solid6_qt.cpp
 file       cb5ea6285def24864da9698db30ba6fbff156e263625e1be33064f94a8dc64b3 /usr/include/alloca.h
 file       3a8e58cc67210c5a2b3bf24c84a96328e974dfe94206c74e5478d3142c991cf7 /usr/include/asm-generic/bitsperlong.h
 file       2c148e92b8318deeb767fabd60822113e575ee664ff09a1873aed8f7a495793c /usr/include/asm-generic/errno-base.h
@@ -1308,4 +1308,68 @@ read       8c945de83790d8b1878c1fd17d2e6061d1235dd16b391d5b7a668e64c062942c WORK
 read       9c00027a51a9b8b6b9469437001a9b46b06cc879a4aeab413204f7bc9a564cef WORK/solid-6.32.0_build/src/solid/solid_export.h
 read       54b7b0c5b765e85c75a1ffb77bfea17aec70aba6f81eb3ca713f1eab8378041b WORK/solid-6.32.0_build/src/solid/solid_version.h
 read       6a61e507c95b3d7cb27ac011dffe33b927baa5f2a29f81ca5844919687e09d7f WORK/solid-6.32.0_build/src/solid/udisks_debug.h
-end        1295
+made       10a5a8735d77c592939d6603b39b923f45204604af12efd79acaf398903cf878 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_battery.cpp
+made       7d8c6b355d81397cca43177c93e42028d4ec9945456d48c26b6703a6cf45ce33 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_block.cpp
+made       48d4f1b4abbb98de136fe0c3bd8d6372998a534c68864c2144ed8c65972d5912 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_camera.cpp
+made       dde1d50268f50c1cd7883a44585e833b7e5e338b1f289ca1e69d39c38a5b3fb4 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_device.cpp
+made       d7c9062542f591d385d63f0abfda383bc61c6a1129d7693cfd8aaa0d519f24fe WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_deviceinterface.cpp
+made       525afad5f1cdec98eaeacaf4740925e6296618e56a51e89c47d7e29d2f50aa9d WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_devicemanager.cpp
+made       c8ff8644f0440cacea5a68ccac465ab8b597e391e7dc3e65f6ec16c624e0fbde WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakebattery.cpp
+made       ee8db04355e5590d376ab85597c5952443f335da9d0a12abf7f2eb060e52dfae WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakeblock.cpp
+made       487af9cfbe2f084e46b40dc4c1a5ea6c9f8f9aa8cb2ba8f930c59e6399ed2d61 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakecamera.cpp
+made       16c08d9e5117c9a9c30f6dfb76ac59c9feca2ce34f48d1cf2c62e30a2b1999bc WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakecdrom.cpp
+made       6de558be2ef671fff7cdd2da27cd20fc1f88c0ece01180342ccb12d2153ec4ac WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakedevice.cpp
+made       dda88acc2d0b3726c407c98fcb2922d5169bcce32136c2cea1a5094dc7b2534f WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakedevice_p.cpp
+made       58dca25316d1e80833a373970217fa237564cc4135b555f90588048d67c617b3 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakedeviceinterface.cpp
+made       cb837a8a0d2f18de5443ba0a817f5824bd034eace3560669cbc3d4912fc72f91 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakegenericinterface.cpp
+made       963de27667bba66950134109e61ea7e4cfe7bec0ddc6c6954b3147cab238b8b0 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakemanager.cpp
+made       5a09aa5b63d2c53b3a04e48d0423e5f2e003e740b68f97959fa906904826ef3a WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakenetworkshare.cpp
+made       3368ca8e49aae2a080e465f015d0f6a819447f9d2bac187938a2c6888c201759 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakeopticaldisc.cpp
+made       9a8afd9dd475f9a0d9feb5c14965be276d61abccf028c408706c21409ee53375 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakeportablemediaplayer.cpp
+made       c7cf15c66566e551a1eb8c19c6089daf5015d2e100b3027f8a5b6f2b748d319e WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakeprocessor.cpp
+made       730fd17fd18f5bd1ebbfdcc7a5d356331b2caaebc68e1b2c1081e8872b859bc7 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakestorage.cpp
+made       73e1b9a942525d9bbf9d31ded591f5c2cbe259fec058137e37dffce6d331fd4d WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakestorageaccess.cpp
+made       f2afa98cbacda85327aa35e159327c438f4bb46fea849a38f0baad58a3f10f6d WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fakevolume.cpp
+made       839c1db6f03bdeb6e2adef42f9ab0f0b07c0398110b8d8665d42908a0afa74b5 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fstabdevice.cpp
+made       04b2c79f8e9a79b39afd533877c68e6b1562f2e775d49aa951db39d2cef911e3 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fstabmanager.cpp
+made       88e37741c7e574f4032faf4fadcb78a84c5cae6d2e8ce47823e675247de6fa32 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fstabnetworkshare.cpp
+made       19e2281c8296922f1902c669b697984a0510d665e0454214fb96287da9b7a5d8 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fstabstorageaccess.cpp
+made       7b15aa76af789b6e42314a81c4113846400c83fa3a39242ec763a1ce2e37c625 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_fstabwatcher.cpp
+made       1000a47c94495dd1ef783c2ab18c5f9bb3fd755cf88a71f13a9db97f4299b7f0 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_genericinterface.cpp
+made       117c1e8577d3d19474eeab503759da1a6b1eab4a47bb4a277acccd7992374e4a WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_kdeconnectbattery.cpp
+made       c3304dee80ff22d4b3800490c8ab6270aaae6d74af736c5f0aba20198fdad549 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_kdeconnectdevice.cpp
+made       7f39c49bf73f3fb22f0babf16a73651e0bee6a682b26141297c1b93f95594125 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_kdeconnectdeviceinterface.cpp
+made       d8341826632e16cee2fa4b669db18f6622975613cbdcdb73564e308091e5a559 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_kdeconnectmanager.cpp
+made       00c05136838d8faac76439574c72221073073c5ede1f104544ae919f3d4f4cbb WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_kdeconnectportablemediaplayer.cpp
+made       2cce49ae27ae14dfad9d44209620e4da33736a1e57ef8a2a2289084559704d0b WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_manager.cpp
+made       ee5c32589aa1ef868927f3c273cb9499a8f671694229fbe6aba3610b4f5d27d0 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_networkshare.cpp
+made       2566cc9f046001fc0ec1b216c9a4c92cca4ab711b61c5fdb0f7255eb01ce40f3 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_opticaldisc.cpp
+made       5edb7dd767012132e2e33e14ae9b9e861c3be41a2484d23b040244dfd2070102 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_opticaldrive.cpp
+made       8c0db6b53ced9f47dd21d63ea12cf7bbc4fc2ea5973c66dbb9bc5c0c0ccc3aa6 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_portablemediaplayer.cpp
+made       1d8e230b22b3d60f8450e5e1938f16444c25a9e3a9d6e4eb1b4a6609067bed44 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_processor.cpp
+made       897abf8b381fe37c4e675c5422504d3f3e07ed265922f067071d749353bff8ef WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_rootdevice.cpp
+made       fa116fe0204ef0d034f99b593a7ef9329ff6e279b65b2a5e262b63ea9edcb25d WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_storageaccess.cpp
+made       18ef752a8b47b6998197557b4656269d8f3ac070d5dde6b5aec10bc96328a0ae WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_storagevolume.cpp
+made       d010b8ed9050de7728eadc212284442e9a0e733e72d10cd17e47df2ef5faa177 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udevblock.cpp
+made       84a0d2251ec5d4a22c1c234c302f52f634501dfb839a53461e4893ea4c2ea0e1 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udevcamera.cpp
+made       7e065e828cb75d42f902bc46d9855345fa486dfac108b47749e3b59d210892b7 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udevdevice.cpp
+made       f4b61ceb1fa18efeef73959cc0a0ccb05ee8e1d796fd54114e5aa19f8293641e WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udevdeviceinterface.cpp
+made       5c946212409f87b71b0ea96d70e18d83e83045cce2a8e15378d4492331e85e01 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udevgenericinterface.cpp
+made       79ec5f999c2617561c6c3948c473475604db22987991ce88296c977d3d47cbbf WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udevmanager.cpp
+made       1ce716915606776d65bf781245e324e92fd5265ed2651ab0a9d84c58e512b396 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udevportablemediaplayer.cpp
+made       7e47354fac4353b34f2b610e453c79c828ab889dbb9596fa4c3454815d429c26 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udevprocessor.cpp
+made       d6d99347688ef895e104c3aac1902fbfb9d676db8372622ebe5ccaced40aa980 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udisksdevice.cpp
+made       b2389d616d60e61b979867588b3c2f7704e53134816efe7371a31e21d5562d26 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udisksdeviceinterface.cpp
+made       a32c5efe118016271f06b42e69340df33e1b63cec2c361e4d1fa872c6e817d50 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udisksgenericinterface.cpp
+made       0a6bc100fd5affd419b0aad6e9642457f9a34029c20c63b20e3db35d34d55c0e WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udisksmanager.cpp
+made       a3eeae0d780ce78c897f027431b0724b9c6ae3edc9e3c26fb8353b0f391431d2 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udisksopticaldisc.cpp
+made       7d69bd028ef6e7ec5ad538e6a8f49f77026e99348450e0e3e8246813b683b8c5 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udisksopticaldrive.cpp
+made       7023a8f5770068c9cfc71303511df858fe380b6318c5061ca1f18857494fa884 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udisksstoragedrive.cpp
+made       51d2a40906b44ba769ac85ffbb5ab4964c364efa96d19c8ccbff48a1bbe4c9c8 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_udisksstoragevolume.cpp
+made       06415c18b64a62d35a337d3126e9359fbcd4d6056baa4fe187d4e1b6c25f708f WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_upowerbattery.cpp
+made       0eb167041702eff4bed7b35d22a4795cbf8ec6201e684b97edb3da6217efde82 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_upowerdbusinterface.cpp
+made       297b029502c9de81b380fd4453c782e2b4eb6b2ef5a66b7f9a01189afaf3f92b WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_upowerdevice.cpp
+made       68af67695d78d4b2178668207c65da67d56ee9dfd107314fd36f1c3ced5b78a7 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_upowerdeviceinterface.cpp
+made       bb0d8908efd42add7e6362bc2d52d62e2983168ffb53abc71f868127a93503f2 WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_upowergenericinterface.cpp
+made       faae10733c775e7265716abdd18fe1034233220cc40efceae6f66dcce21f761f WORK/solid-6.32.0_build/src/solid/KF6Solid_autogen/include/moc_upowermanager.cpp
+end        1359
