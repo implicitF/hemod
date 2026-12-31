@@ -4,7 +4,7 @@
 **Target Platform:** Gentoo Linux (Portage `src_compile` lifecycle)  
 **Target Hardware:** computers with 4 to 8 threads, such as ThinkPad T440p and T480 laptops, and small virtual machines  
 **Workflow:** Prototype the planner in **Blood** -> measure real packages -> measure on target hardware -> port to **Rust**  
-**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Milestone 4, many packages, is done: `hemod` pays off most with few jobs, and in packages where many files share headers. Milestone 5 is under way: benchmarks on a ThinkPad T480 and with 2 and 4 cores are done, four gaps in the records are closed, and the planner and the wrapper are ported to Rust. Next is using `hemod` on a real system. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
+**Status:** Milestone 0 is done (2026-12-29). Milestone 1, the passthrough wrapper and the Portage hooks, is done. Milestone 2, the planner, is done. Milestone 3, strict records and ccache, is done. Milestone 4, many packages, is done: `hemod` pays off most with few jobs, and in packages where many files share headers. Milestone 5 is under way: benchmarks on a ThinkPad T480 and with 2 and 4 cores are done, four gaps in the records are closed, and the planner and the wrapper are ported to Rust. `hemod` is installed on one real system, with two packages so far. Precompiled headers are off unless a package's exact version is in an allowlist and everything is still as in the record of its comparison.
 
 ---
 
@@ -520,7 +520,7 @@ Seconds of the planner and of Clang are processor time. Next to the build, the p
   3. **Done:** close the gaps in the records ([#35](https://github.com/implicitF/hemod/issues/35) to [#39](https://github.com/implicitF/hemod/issues/39)). Records and the index have a new format for that, which the port should keep.
   4. **Done:** port `hemod-plan`, and the wrapper and `hemod-key` with it, to Rust with the same formats. They also run on x86-64 processors older than Haswell (see "What It Needs to Run" in section 1).
   5. **Done:** run both planners on every Milestone 4 package and compare their indexes.
-  6. Use `hemod` on a real system for a while, and measure an older laptop, such as a T440p.
+  6. **Started:** use `hemod` on a real system for a while (see "On a Real System" below), and measure an older laptop, such as a T440p. The versions in C and Blood stay until this is done.
 * **Exit Criteria:** results from target hardware (met), both planners give the same index (met), the Rust one needs less time and memory for large packages (met for `digikam`; `plasma-workspace` needs less memory and as much time), and full KDE and LLVM updates complete with it (open, part of task 6).
 
 #### The Rust Port
@@ -547,6 +547,22 @@ Seconds of the planner are processor time, and all are medians of three runs wit
 The first Rust version needed about twice as long as Blood's for `digikam`, because that package has hundreds of include directories, and the planner made a path for each of them for every include. It now remembers which directory has which name. Equal arguments of all compiles are kept only once, which halves the memory.
 
 **The wrapper** needs about 0.03 ms more for each compile than in C, probably because Rust's programs load one more library when they start.
+
+#### On a Real System
+The Rust version is installed on the 9950X3D, a KDE desktop in daily use, since 2026-12-30, for `kwidgetsaddons` 6.32.0 and `solid` 6.32.0. Both were built with GCC before. `emerge` built and installed both at the same time, with `userpriv`, the sandboxes and ccache on.
+
+| | Compiles that could use a PCH | Compiles that did |
+|---|---|---|
+| `kwidgetsaddons` | 85 of 92 | 85 |
+| `solid` | 84 of 104 | 84 |
+
+* **The packages:** both records from the repository still fit. Both libraries are byte for byte those of an earlier build with `hemod` in a scratch directory, and all files of that build were the same as with Clang alone. The lists of installed files are the same as with GCC.
+* **The change from GCC to Clang:** each compiler exports some symbols that the other doesn't. None of the 172 programs and libraries there that use one of the two needs a missing one. Dolphin, Kate, Discover, System Settings, the Info Center and a message box start and keep running with them, on a desktop without a screen.
+* **Other packages:** `which` has the same files and the same build log with the hooks as without them.
+* **Cleanup:** nothing stayed in `/dev/shm`.
+* **Found on the way:** when the planner failed, `emerge` didn't say so ([#45](https://github.com/implicitF/hemod/issues/45)).
+
+This was one build of two small packages. It wasn't a benchmark, and nobody has used the desktop with them for long. Still open are updates in which a record becomes stale, larger packages, and failed or stopped builds outside the virtual machine.
 
 ---
 

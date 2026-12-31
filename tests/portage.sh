@@ -34,8 +34,8 @@ fresh; is "setup tries again if a sweep was faster than its lock" "$(unit 'mktem
 	hemod_setup; ls "$HEMOD_SHM_ROOT" | wc -l; exec {x}<"$HEMOD_DIR/."; flock -n -x $x || echo locked')" $'1\nlocked'
 fresh; is "... also if the sweep came just before the lock" "$(unit 'flock() { [[ -e $T/once || $1 != -n ]] || { touch "$T/once"; rmdir "$dir"; }; command flock "$@"; }
 	hemod_setup; ls "$HEMOD_SHM_ROOT" | wc -l; [[ -d $HEMOD_DIR/. ]] && echo there')" $'1\nthere'
-fresh; mkdir -p "$U/w/b"; touch "$U/w/b/build.ninja"; printf '#!/bin/bash\nfor i in {1..400}; do : > "$2/f$i" || exit; sleep 0.001; done\n' > "$U/plan"; chmod +x "$U/plan"
-is "cleanup waits for a planner that is writing" "$(WORKDIR=$U/w HEMOD_PLAN=$U/plan unit 'hemod_setup; until [[ -e $HEMOD_DIR/f9 ]]; do :; done; hemod_cleanup; ls "$HEMOD_SHM_ROOT" | wc -l')" 0
+fresh; mkdir -p "$U/w/b"; touch "$U/w/b/build.ninja"; printf '#!/bin/bash\nfor i in {1..400}; do : > "$2/f$i" || exit; sleep 0.001; done; echo "1 of 1"\n' > "$U/plan"; chmod +x "$U/plan"
+is "cleanup waits for a planner that is writing" "$(WORKDIR=$U/w HEMOD_PLAN=$U/plan unit 'hemod_setup; until [[ -e $HEMOD_DIR/f9 ]]; do :; done; hemod_cleanup; ls "$HEMOD_SHM_ROOT" | wc -l')" $'info: hemod: 1 of 1\n0'
 fresh; mkdir "$U/t/hemod"; out=$(unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"'); is "a directory in place of the link: goes on without hemod" "$(tail -1 <<<"$out") $(ls "$U/shm" "$U/t/hemod" | grep -c hemod-........$)" "dir=[] 0"
 fresh; mkdir "$U/other"; ln -s "$U/other" "$U/t/hemod-headers"; is "a link in place of hemod-headers: goes on without hemod" "$(unit 'hemod_setup; echo "dir=[$HEMOD_DIR]"' | tail -1) $(ls "$U/shm" | wc -l)" "dir=[] 0"
 for d in "$W/hemod-elsewher" shm/precious shm/hemod-toolongname; do # outside the root, and two wrong names
@@ -90,7 +90,8 @@ warn: hemod: the record of cat/pkg-1.0-r1 is stale, so it was built without prec
 warn: hemod:   a  *  b
 warn: hemod:   c
 warn: hemod: compare the package with hemod's tests/compare-package.sh --record, and copy the new record there."
-planner; printf '#!/bin/bash\necho "crash: SIGILL"; kill -ILL $$\n' > "$U/plan"; is "a planner that this processor can't run: the build goes on, and says why" "$(p) $(ls "$U/shm" | wc -l)" "info: hemod: crash: SIGILL 0"
+planner; printf '#!/bin/bash\necho "crash: SIGILL"; kill -ILL $$\n' > "$U/plan"; is "a planner that this processor can't run: the build goes on, and warns why" "$(p) $(ls "$U/shm" | wc -l)" "warn: hemod: the planner failed, so there were no precompiled headers: crash: SIGILL 0"
+planner; printf '#!/bin/bash\nkill -KILL $$\n' > "$U/plan"; is "a planner that is killed before it says anything: warns too" "$(p) $(ls "$U/shm" | wc -l)" "warn: hemod: the planner failed, so there were no precompiled headers: it left no message 0"
 planner; mkdir "$U/t/hemod-headers"; touch "$U/t/hemod-headers/k.h"; is "stale or without a record after an attempt that had one: warns about its objects" "$(p | grep -c "earlier attempt")$(VERIFIED= p | grep -c "earlier attempt")" 11
 s=$(printf '%064d' 1) t=$(printf '%064d' 2)
 # what a compile read, as hemocc++ writes it, and what the hook says about it
@@ -189,14 +190,14 @@ has "a user's patch: no PCH, because that source was never compared" "$(rc patch
 for n in stale norecord patched; do has "$n: nothing but the lock was ever in /dev/shm" "$(log $n)" "after: $([[ $n == norecord ]] || echo planning)"; no "$n: no PCH" grep -q "after:.*pch" "$W/$n/log"; done
 is "... and nothing is left there" "$(left patched)" 0
 has "a slow planner: the compiles wait for it" "$(log slowplan)" "after: KEY.pch KEY.pch.d index planning"
-has "a planner that fails: says so" "$(log badplan)" "hemod: hemod-plan: on purpose"
+has "a planner that fails: says so" "$(log badplan)" "hemod: the planner failed, so there were no precompiled headers: hemod-plan: on purpose"
 has "PCHs that don't work: says so" "$(log badpch)" "hemod: 6 compiles failed with a PCH, and were repeated without it."
 is "PCHs that don't work: each is listed with its error" "$(grep -c "error: " "$(t badpch nin)/hemod-failed.log")" 6
 is "a build that ends while the planner runs: fails" "$(rc early)" 1
 sleep 0.2; for n in nin slowplan badplan badpch early; do is "$n: nothing left in /dev/shm" "$(left $n)" 0; done
 has "no planner: says so" "$(fresh; mkdir -p "$U/w/b"; touch "$U/w/b/build.ninja"; WORKDIR=$U/w HEMOD_PLAN=no-planner unit 'hemod_setup; echo "dir=[${HEMOD_DIR##*/}]"' | tr '\n' ' ')" 'warn: hemod: "no-planner" can'\''t be found, building without it dir=[hemod]'
 jobs_of() { fresh; mkdir -p "$U/w/b" "$U/w/c d"; touch "$U/w/b/build.ninja" "$U/w/c d/build.ninja"; printf '#!/bin/bash\necho "${@:7}"\n' > "$U/plan"; chmod +x "$U/plan"
-	MAKEOPTS=$1 WORKDIR=$U/w HEMOD_PLAN=$U/plan unit 'einfo() { :; }; hemod_setup; hemod_cleanup'; sed "s#$U/w#W#g" "$U/t/hemod-plan.log"; }
+	MAKEOPTS=$1 WORKDIR=$U/w HEMOD_PLAN=$U/plan unit 'einfo() { :; }; ewarn() { :; }; hemod_setup; hemod_cleanup'; sed "s#$U/w#W#g" "$U/t/hemod-plan.log"; }
 has "every build directory is planned" "$(jobs_of -j3)" "--build-dir W/c d"
 for m in "-j3" "-l9 -j 3" "--jobs=3" "--jobs 3 -k"; do has "MAKEOPTS=\"$m\"" "$(jobs_of "$m")" "--jobs 3"; done
 has "MAKEOPTS without a number" "$(jobs_of "-j")" "--jobs $(nproc)"

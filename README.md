@@ -8,14 +8,14 @@ Many C++ packages re-read the same Qt and standard library headers in every file
 
 ## Status
 
-**It works in tests, and is most useful with few jobs.** It has been tested in a virtual Gentoo system and timed on a laptop, but not yet installed on a real system. The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
+**It works in tests, and is most useful with few jobs.** It has been tested in a virtual Gentoo system, timed on a laptop, and is now installed on one real desktop, where it built [its first two packages](docs/PLAN.md#on-a-real-system). The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
 
 - **Done:** Milestone 0, a hand-made test to see whether the idea pays off.
 - **Done:** Milestone 1, the compiler wrapper and the Portage hooks.
 - **Done:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones. They are off by default, and only packages in an [allowlist](portage/hemod.allow) get them.
 - **Done:** Milestone 3, strict records. If anything has changed since a package was compared, it builds without precompiled headers.
 - **Done:** Milestone 4, 271 packages looked at, 135 compared, 52 timed, and tests in a virtual machine.
-- **In progress:** Milestone 5. Benchmarks on a laptop and with 2 and 4 cores are done, and four gaps in the records are closed. The planner and the wrapper are now in Rust, and [give the same results](docs/PLAN.md#the-rust-port) as the earlier versions. Next is using it on a real system for a while.
+- **In progress:** Milestone 5. Benchmarks on a laptop and with 2 and 4 cores are done, and four gaps in the records are closed. The planner and the wrapper are now in Rust, and [give the same results](docs/PLAN.md#the-rust-port) as the earlier versions. `hemod` is now in use on a real system, with two packages so far.
 
 ## Results so far
 
@@ -65,7 +65,7 @@ The records here only fit the machine they were made on. Even a system with the 
 
 ## Try it on your system
 
-So far `hemod` has only been installed in a virtual Gentoo system, where `tests/vm.sh` does the same steps as below. It needs:
+`tests/vm.sh` does the same steps as below in a virtual Gentoo system, and they worked [on a real one](docs/PLAN.md#on-a-real-system). `hemod` needs:
 
 - Gentoo with glibc, on any x86-64 processor.
 - Rust, to build it. The oldest version in Gentoo's tree, 1.90, is enough. It downloads nothing else.
@@ -93,7 +93,11 @@ So far `hemod` has only been installed in a virtual Gentoo system, where `tests/
    cp verified/CATEGORY/PACKAGE-VERSION.txt /etc/portage/hemod.verified/CATEGORY/
    ```
 
-The build log then has a line such as `hemod: 85 of 92 C++ compiles can use a PCH`. This also builds the package with Clang instead of GCC. To turn `hemod` off again, remove the line from `package.env`. To remove it, first delete its lines from both `package.env` and `bashrc`, or those packages no longer find a compiler. Then run `make uninstall`.
+The build log then has a line such as `hemod: 85 of 92 C++ compiles can use a PCH`. This also builds the package with Clang instead of GCC, even when its record is stale and it gets no precompiled header.
+
+To turn `hemod` off again, remove the line from `package.env`. To get the package back as it was, then build it once more with `emerge --oneshot --usepkg=n =CATEGORY/PACKAGE-VERSION`. If your `FEATURES` have `buildpkg`, the version built with `hemod` is also in your binary packages, and `emerge --usepkg` may take it later. To avoid that, set `FEATURES=-buildpkg` when you build with `hemod`.
+
+To remove `hemod`, first delete its lines from both `package.env` and `bashrc`, or those packages no longer find a compiler. Then run `make uninstall`.
 
 ## Why it needs care
 

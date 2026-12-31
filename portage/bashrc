@@ -122,12 +122,17 @@ _hemod_what_changed() {
 # removed. It only takes a moment: a planner still at work here means the build
 # ended early. Then say how it went. Only for the user the build runs as.
 _hemod_finish_planner() {
-	local dir=$1 lock line
+	local dir=$1 lock line="" ended=""
 	[[ -d ${dir}/planning ]] && { exec {lock}<"${dir}/planning/."; } 2>/dev/null || return 0
-	flock -s -w 10 "${lock}"
+	flock -s -w 10 "${lock}" && ended=yes
 	exec {lock}<&-
 	[[ -O ${dir} && -O ${T}/hemod-plan.log ]] || return 0
-	read -r line < "${T}/hemod-plan.log" && einfo "hemod: ${line}"
+	read -r line < "${T}/hemod-plan.log"
+	if [[ ${line} =~ ^[0-9]+\ of\ [0-9]+ ]]; then
+		einfo "hemod: ${line}"
+	elif [[ ${ended} ]]; then
+		ewarn "hemod: the planner failed, so there were no precompiled headers: ${line:-it left no message}"
+	fi
 	if grep -q "^  stale: " "${T}/hemod-plan.log"; then
 		ewarn "hemod: the record of ${CATEGORY}/${PF} is stale, so it was built without precompiled headers:"
 		while IFS= read -r line; do [[ ${line} != "  stale: "* ]] || ewarn "hemod:   ${line#  stale: }"; done < "${T}/hemod-plan.log"
