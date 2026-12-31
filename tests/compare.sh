@@ -107,7 +107,8 @@ is "a header with another checksum" "$(renew stale none --check) $(cat "$W/stale
 is "a package without a record" "$(renew stale none --check a/b-1) $(cat "$W/stale/log")" "1 a/b-1: no record"
 is "no records at all" "$(renew empty none) $(cat "$W/empty/log")" "1 no records in $W/empty/v"
 is "a version that is no longer in the tree" "$(renew gone none) $(tail -1 "$W/gone/log")" "1 test-hemod/cmp-0: not compared, because $O doesn't have this version any more"
-before=$(sums nosource) was=$(sums named)
+is "--root with something that isn't a copy, or without VERIFIED: refused" "$(renew fits none --check --root /usr) $(VERIFIED= "$ROOT/tests/renew-records.sh" --root "$W" | cut -d: -f1)" "1 renew-records.sh"
+before=$(sums nosource)
 for x in "renewed none" "named none $P" "nosource nosource" "worse object" "fewer fewer"; do set -- $x; { renew "$@" > "$W/$1/rc"; } & done; wait
 is "a stale record is made again" "$(cat "$W/renewed/rc") $(diff <(grep -v '^date' "$W/old/$P.txt") <(grep -v '^date' "$W/renewed/v/$P.txt") && echo same)" "0 same"
 has "... and has to be copied by root" "$(cat "$W/renewed/log")" "install -Dm644 '$W/renewed/v/$P.txt' '/etc/portage/hemod.verified/$P.txt'"
