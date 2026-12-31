@@ -11,7 +11,8 @@
 #
 # --record keeps it as verified/CATEGORY/PACKAGE-VERSION.txt, with the result, if all
 # is well and the package got a PCH. Otherwise it leaves no record, not even an older
-# one. Every package in portage/hemod.allow needs one.
+# one, unless the package doesn't build with Clang alone, so that there was nothing to
+# compare. Every package in portage/hemod.allow needs one.
 #
 # The package's build dependencies and source tarball must already be there.
 . "$(dirname "$0")/lib.sh"
@@ -22,7 +23,7 @@ build_hemod || exit 1
 W=$(mktemp -d /tmp/hemod-compare.XXXXXX) || exit 1
 trap 'rm -rf "$(readlink "$W/shm")" "$W"' EXIT
 package_config
-R=${VERIFIED:-$ROOT/verified}/$CAT/$PF.txt; [[ ! $record ]] || rm -f "$R"
+R=${VERIFIED:-$ROOT/verified}/$CAT/$PF.txt
 # A compiler that notes each compile that really uses a PCH.
 cat > "$W/clang++" <<'C'
 #!/bin/bash
@@ -56,6 +57,7 @@ only_id() {
 }
 mkdir "$W/tmp"
 build clang clang; save_deps "$B"; mv "$B" "$W/clang"; s1=$SECONDS
+[[ ! $record ]] || rm -f "$R" # from here on, only a new one counts
 build hemod hemod; s2=$SECONDS
 cp "$B/temp/hemod-plan.log" "$W/plan" 2>/dev/null; cp "$B/temp/hemod-failed.log" "$W/failed" 2>/dev/null; cp "$B/temp/hemod-changed.log" "$W/changed" 2>/dev/null; sort -u "$B/temp/hemod-used.log" > "$W/used" 2>/dev/null
 

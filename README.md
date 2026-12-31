@@ -95,6 +95,14 @@ The records here only fit the machine they were made on. Even a system with the 
 
 The build log then has a line such as `hemod: 85 of 92 C++ compiles can use a PCH`. This also builds the package with Clang instead of GCC, even when its record is stale and it gets no precompiled header.
 
+After a system update, see which records are stale. This takes a few seconds:
+
+```sh
+tests/renew-records.sh --check
+```
+
+Without `--check`, it compares those packages again, and then shows the commands that put the new records in place. A stale record does no harm: the package just builds without precompiled headers. A new version of a package needs its own comparison, as in step 1, and its own lines in both lists.
+
 To turn `hemod` off again, remove the line from `package.env`. To get the package back as it was, then build it once more with `emerge --oneshot --usepkg=n =CATEGORY/PACKAGE-VERSION`. If your `FEATURES` have `buildpkg`, the version built with `hemod` is also in your binary packages, and `emerge --usepkg` may take it later. To avoid that, set `FEATURES=-buildpkg` when you build with `hemod`.
 
 To remove `hemod`, first delete its lines from both `package.env` and `bashrc`, or those packages no longer find a compiler. Then run `make uninstall`.
@@ -115,7 +123,7 @@ tests/portage.sh        # the hooks, with ebuild
 tests/portage-root.sh   # the hooks, with emerge as root inside a private namespace
 tests/plan.sh           # planner and wrapper together, on small projects
 tests/symbols.sh        # the check for functions that call something else
-tests/compare.sh        # compare-package.sh notices faults
+tests/compare.sh        # compare-package.sh notices faults, and renew-records.sh finds stale records
 tests/allowlist.sh      # every package in the allowlist has a record that passed
 tests/vm.sh DIR         # hemod installed and used in a virtual Gentoo system, see tests/vm/build.sh
 tests/target.sh DIR     # records made here, used on a virtual slower computer, see tests/target/build.sh

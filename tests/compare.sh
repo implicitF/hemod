@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests compare-package.sh with a small package that goes wrong in different ways,
-# only when it is built with hemod. Each has to be noticed. Takes about 20 seconds.
+# only when it is built with hemod. Each has to be noticed. Then tests
+# renew-records.sh with its record. Takes about 45 seconds.
 . "$(dirname "$0")/lib.sh"
 [[ $EUID != 0 ]] || { echo "run this as a normal user"; exit 1; }
 build_hemod || exit 1
@@ -18,12 +19,14 @@ S=${WORKDIR}
 inherit toolchain-funcs
 bad() { [[ ${HEMODTEST} == "$1" && $(tc-getCXX) == *hemocc++* ]]; }
 src_configure() {
+	[[ ${HEMODTEST} != nosource ]] || die "as if its source wasn't there"
 	local f; mkdir b || die
 	printf 'rule cxx\n  command = %s -O2 -fPIC -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n' "$(tc-getCXX)" > b/build.ninja || die
 	for f in a b c d e f; do
 		printf '#include <vector>\n#include <cmath>\nint %s(std::vector<int> &v) { return v[2]; }\n' ${f} > ${f}.cpp || die
 	done
 	[[ ${HEMODTEST} != calls ]] || printf '#include <vector>\nstatic float fabs(float x) { return __builtin_fabsf(x); }\nbool f(short v) { return fabs((double)v) != 0; }\n' > f.cpp || die
+	[[ ${HEMODTEST} != fewer ]] || echo 'int f() { return 1; }' > f.cpp || die
 	for f in a b c d e f; do echo "build ${f}.o: cxx ../${f}.cpp || stamp" >> b/build.ninja || die; done
 	# a header that Ninja doesn't know about, behind a link that isn't relative
 	mkdir real && ln -s "${WORKDIR}/real" gen && echo 'echo "// $1" > ../real/late.h; touch stamp' > gen.sh || die
@@ -82,5 +85,27 @@ noticed mode "links and permissions of image/usr/share/cmp/one"
 noticed missing "image/usr/share/cmp/one"
 noticed calls "no function calls something else because of a PCH"; no "... which the files don't show" grep -q 'FAIL.*every file' "$W/calls/log"
 noticed random "only a package that got a PCH and passed everything"
+
+echo "renew-records.sh"
+P=test-hemod/cmp-1 LOCK='s#^(file +)[0-9a-f]{64}( /usr/.*/vector)$#\1'$(printf '0%.0s' {1..64})'\2#'
+renew() { local n=$1 t=$2; shift 2; HEMODTEST=$t VERIFIED=$W/$n/v REPO=$O JOBS=4 "$ROOT/tests/renew-records.sh" "$@" > "$W/$n/log" 2>&1; echo $?; }
+records() { local n; for n; do mkdir -p "$W/$n"; cp -r "$W/old" "$W/$n/v"; done; }
+sums() { sha256sum < "$W/$1/v/$P.txt"; }
+records fits stale renewed named nosource worse fewer gone; for n in stale renewed nosource worse fewer gone; do sed -Ei "$LOCK" "$W/$n/v/$P.txt"; done
+mv "$W/gone/v/$P.txt" "$W/gone/v/test-hemod/cmp-0.txt"; mkdir -p "$W/empty/v"
+is "a record that fits" "$(renew fits none --check) $(cat "$W/fits/log")" "0 $P: no file on this system changed"
+is "... isn't compared again" "$(renew fits none) $(cat "$W/fits/log")" "0 $P: no file on this system changed"
+is "a header with another checksum" "$(renew stale none --check) $(cat "$W/stale/log")" "1 $P: stale, 1 files on this system changed, such as $(sed -n 's/^file *0\{64\} //p' "$W/stale/v/$P.txt")"
+is "a package without a record" "$(renew stale none --check a/b-1) $(cat "$W/stale/log")" "1 a/b-1: no record"
+is "no records at all" "$(renew empty none) $(cat "$W/empty/log")" "1 no records in $W/empty/v"
+is "a version that is no longer in the tree" "$(renew gone none) $(tail -1 "$W/gone/log")" "1 test-hemod/cmp-0: not compared, because $O doesn't have this version any more"
+before=$(sums nosource) was=$(sums named)
+for x in "renewed none" "named none $P" "nosource nosource" "worse object" "fewer fewer"; do set -- $x; { renew "$@" > "$W/$1/rc"; } & done; wait
+is "a stale record is made again" "$(cat "$W/renewed/rc") $(diff <(grep -v '^date' "$W/old/$P.txt") <(grep -v '^date' "$W/renewed/v/$P.txt") && echo same)" "0 same"
+has "... and has to be copied by root" "$(cat "$W/renewed/log")" "install -Dm644 '$W/renewed/v/$P.txt' '/etc/portage/hemod.verified/$P.txt'"
+has "a package that is named is compared even if its record fits" "$(cat "$W/named/rc") $(cat "$W/named/log")" "$P: passed, 6 of 6"
+has "a new record that covers less passes" "$(cat "$W/fewer/rc") $(cat "$W/fewer/log")" "$P: passed, 5 of 6"; has "... and the output says so" "$(cat "$W/fewer/log")" 'not as before: "plan" was "6 of 6 C++ compiles can use a PCH", and is now "5 of 6 C++'
+is "a package that can't be built keeps its old record" "$(cat "$W/nosource/rc") $(sums nosource)" "1 $before"; has "... and the output says so" "$(cat "$W/nosource/log")" "not compared, and the old record is still there"
+is "a package that fails has no record any more" "$(cat "$W/worse/rc") $(ls "$W/worse/v/test-hemod" | wc -l)" "1 0"; has "... and the output says so" "$(cat "$W/worse/log")" "$P: failed, so it has no record now"
 [[ $failed == 0 ]] || { mkdir -p "${HEMOD_TEST_LOGS:-/tmp/hemod-test-logs}"; for n in "$W"/*/log; do cp "$n" "${HEMOD_TEST_LOGS:-/tmp/hemod-test-logs}/cmp-$(basename "${n%/log}").log"; done; }
 finish
