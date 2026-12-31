@@ -562,7 +562,11 @@ The Rust version is installed on the 9950X3D, a KDE desktop in daily use, since 
 * **Cleanup:** nothing stayed in `/dev/shm`.
 * **Found on the way:** when the planner failed, `emerge` didn't say so ([#45](https://github.com/implicitF/hemod/issues/45)).
 
-This was one build of two small packages. It wasn't a benchmark, and nobody has used the desktop with them for long. Still open are updates in which a record becomes stale, larger packages, and failed or stopped builds outside the virtual machine.
+**The first system update** with the hooks in place, on the same day: 44 packages, among them glibc 2.44, GCC, LLVM 23 and Qt, all built without `hemod`. None failed, and nothing stayed in `/dev/shm`. Afterwards both records were stale. A build in a scratch directory said so, named the new `libLLVM.so` and the changed glibc headers, and used no PCH. New records, made with the new versions, give the same plan and again no differences: 85 of 92 compiles for `kwidgetsaddons`, 84 of 104 for `solid`, and 18 of 312 for `abseil-cpp` in 32 and 64 bit.
+
+So a rolling system makes records stale often: here after less than a day. Each time, a package goes back to a normal Clang build until somebody compares it again, which takes longer than two builds.
+
+This was one build of two small packages. It wasn't a benchmark, and nobody has used the desktop with them for long. Still open are larger packages, and failed or stopped builds outside the virtual machine.
 
 ---
 
