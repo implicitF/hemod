@@ -242,8 +242,11 @@ A comparison builds the package at least twice, which is slow on the computers t
 * Copying the system took about a minute over a 1 Gbit/s network, 6.6 GB in all, and 8 seconds when little had changed.
 * Making a record on the T480 itself takes over 6 minutes for `kwidgetsaddons`.
 
+**Installed there** (the same day): `emerge` then built and installed both packages on the T480 with these records, as root, with `userpriv`, the sandboxes and ccache on, and with `mold` as the linker. 85 and 84 compiles used a PCH, as recorded. It took 70 s and 88 s with everything that `emerge` does. None of the 174 programs and libraries there that use one of the two misses a symbol that it had before, and nothing stayed in `/dev/shm`.
+* `make.conf` still has `-march=native` for everything else. A second file in `package.env` sets `CFLAGS` and `CXXFLAGS` with `-march=skylake` for these two packages only.
+* With `getbinpkg` in `FEATURES`, as there, `emerge` prefers a binary package of the same version, also an old one built without `hemod`. `--usepkg=n --getbinpkg=n` builds from source.
+
 **What is missing:**
-* `emerge` as root with such a record on a laptop. The run above was with `ebuild`, as a normal user.
 * Ready-made records for a fixed set of packages. If every computer installs the same binary packages of Clang, GCC, glibc, Qt and so on, one record fits all of them. That could suit a distribution that compiles only some packages itself.
 * Objects from the two computers must not be compared with each other. Clang calculates constants such as `sin(1.0)` with the C library of the computer it runs on, so they can differ without any PCH. Both builds of a comparison run on the same computer, which is all it needs.
 
@@ -562,7 +565,7 @@ The first Rust version needed about twice as long as Blood's for `digikam`, beca
 **The wrapper** needs about 0.03 ms more for each compile than in C, probably because Rust's programs load one more library when they start.
 
 #### On a Real System
-The Rust version is installed on the 9950X3D, a KDE desktop in daily use, since 2026-12-30, for `kwidgetsaddons` 6.32.0 and `solid` 6.32.0. Both were built with GCC before. `emerge` built and installed both at the same time, with `userpriv`, the sandboxes and ccache on.
+The Rust version is installed on the 9950X3D, a KDE desktop in daily use, since 2026-12-30, for `kwidgetsaddons` 6.32.0 and `solid` 6.32.0. A T480 has it for the same two packages, [with records from the 9950X3D](#records-from-another-computer). The rest of this section is about the 9950X3D. Both were built with GCC before. `emerge` built and installed both at the same time, with `userpriv`, the sandboxes and ccache on.
 
 | | Compiles that could use a PCH | Compiles that did |
 |---|---|---|
