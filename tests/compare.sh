@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests compare-package.sh with a small package that goes wrong in different ways,
 # only when it is built with hemod. Each has to be noticed. Then tests
-# renew-records.sh with its record. Takes about 45 seconds.
+# renew-records.sh with its record. Takes about a minute.
 . "$(dirname "$0")/lib.sh"
 [[ $EUID != 0 ]] || { echo "run this as a normal user"; exit 1; }
 build_hemod || exit 1
@@ -85,6 +85,14 @@ noticed mode "links and permissions of image/usr/share/cmp/one"
 noticed missing "image/usr/share/cmp/one"
 noticed calls "no function calls something else because of a PCH"; no "... which the files don't show" grep -q 'FAIL.*every file' "$W/calls/log"
 noticed random "only a package that got a PCH and passed everything"
+
+echo "a record that is already there"
+use() { mkdir -p "$W/$1"; VERIFIED=$W/$1/none HEMODTEST=$2 JOBS=4 "$ROOT/tests/compare-package.sh" --use "$3" "$O/test-hemod/cmp/cmp-1.ebuild" > "$W/$1/log" 2>&1; echo "$? $(ls "$W/$1/none" 2>/dev/null)" > "$W/$1/rc"; }
+sed -E 's#^(file +)[0-9a-f]{64}( /usr/.*/vector)$#\1'"$(printf '0%.0s' {1..64})"'\2#' "$W/old/test-hemod/cmp-1.txt" > "$W/changed.txt"
+use fine none "$W/old/test-hemod/cmp-1.txt" & use other none "$W/changed.txt" & use differs object "$W/old/test-hemod/cmp-1.txt" & use missing2 none "$W/nothing.txt" & wait
+is "one that fits: passes, and writes none" "$(cat "$W/fine/rc")" "0 "; has "... and was used" "$(cat "$W/fine/log")" "calls: 6 compiles with a PCH"
+is "one that doesn't: fails" "$(cat "$W/other/rc")" "1 "; has "... and says so" "$(grep -A1 FAIL "$W/other/log")" "the record fits this system"; has "... and why" "$(cat "$W/other/log")" "/vector changed"
+is "one that fits, but an object differs: fails" "$(cat "$W/differs/rc")" "1 "; is "one that isn't there: fails" "$(cat "$W/missing2/rc") $(cat "$W/missing2/log")" "1  compare-package.sh: no record $W/nothing.txt"
 
 echo "renew-records.sh"
 P=test-hemod/cmp-1 LOCK='s#^(file +)[0-9a-f]{64}( /usr/.*/vector)$#\1'$(printf '0%.0s' {1..64})'\2#'

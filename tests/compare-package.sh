@@ -7,16 +7,20 @@
 # The second build needs a record, as every build with hemod does. So the planner
 # first writes one for the configured package, from what the first build read.
 #
-#     compare-package.sh [--record] /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
+#     compare-package.sh [--record | --use RECORD] /var/db/repos/gentoo/CATEGORY/PACKAGE/PACKAGE-VERSION.ebuild
 #
 # --record keeps it as verified/CATEGORY/PACKAGE-VERSION.txt, with the result, if all
 # is well and the package got a PCH. Otherwise it leaves no record, not even an older
 # one, unless the package doesn't build with Clang alone, so that there was nothing to
 # compare. Every package in portage/hemod.allow needs one.
 #
+# --use takes a record that is already there, for example one that a faster computer made
+# with tests/target/record.sh, and also checks that this system accepts it.
+#
 # The package's build dependencies and source tarball must already be there.
 . "$(dirname "$0")/lib.sh"
 [[ $1 == --record ]] && record=1 && shift
+given=; [[ $1 == --use ]] && { given=$(readlink -f "$2"); [[ -f $given ]] || { echo "compare-package.sh: no record $2"; exit 1; }; shift 2; }
 E=$1 JOBS=${JOBS:-$(nproc)}
 [[ -f $E && $EUID != 0 ]] || { echo "usage (as a normal user): compare-package.sh [--record] FILE.ebuild"; exit 1; }
 build_hemod || exit 1
@@ -38,7 +42,7 @@ B=$W/tmp/portage/$CAT/$PF draft=$C/verified/$CAT/$PF.txt
 
 # build VARIANT NAME: leaves the build in $B, and its checksums in $W/NAME.sums
 build() {
-	{ with "$1" clean configure && { [[ $1 != hemod ]] || write_record "$draft" "$W/clang" || touch "$W/norecord"; } && with "$1" compile && touch "$W/compiled" && with "$1" install; } > "$W/$2.log" 2>&1 || { tail -40 "$W/$2.log"; echo "$2 build failed"; exit 1; }
+	{ with "$1" clean configure && { [[ $1 != hemod ]] || if [[ $given ]]; then install -Dm644 "$given" "$draft"; else write_record "$draft" "$W/clang" || touch "$W/norecord"; fi; } && with "$1" compile && touch "$W/compiled" && with "$1" install; } > "$W/$2.log" 2>&1 || { tail -40 "$W/$2.log"; echo "$2 build failed"; exit 1; }
 	( cd "$B" && find work image -type f \( -path 'image/*' -o -name '*.o' -o -name '*.so*' \) -print0 | sort -z | xargs -0 sha256sum -z | tr '\0' '\n'
 	  find image -printf '%y %m %l  links and permissions of %p\n' | sort
 	  # Static libraries also store timestamps, so compare what is in them.
@@ -84,9 +88,10 @@ objects=$(grep -c '\.o$' "$W/hemod.sums") installed=$(grep -c '^[0-9a-f]*  image
 echo "$CAT/$PF: $objects objects, $installed installed files, ${s1}s and $((s2 - s1))s"
 [[ ! -s $W/plan ]] || { cut -c1-300 "$W/plan"; no "no compile had to be repeated" test -s "$W/failed"; [[ ! -s $W/failed ]] || cut -c1-400 "$W/failed" | head -5
 	no "every compile with a PCH read the same files as without" test -e "$W/changed"; [[ ! -e $W/changed ]] || grep "hemod:   " "$W/hemod.log" | head -5; }
-no "the planner could write a record" test -e "$W/norecord"; [[ ! -e $W/norecord ]] || tail -3 "$W/draft/log"
+[[ $given ]] || no "the planner could write a record" test -e "$W/norecord"; [[ ! -e $W/norecord ]] || tail -3 "$W/draft/log"
 no "... and the build found everything as in it" grep "^  stale: " "$W/plan"
 [[ ! -e $W/fresh.plan ]] || is "... and so does a build at another time" "$(grep "^  stale: " "$W/fresh.plan"; read -r n _ < "$W/fresh.plan"; echo "$n")" "$planned"
+[[ ! $given ]] || is "the record fits this system" "$planned" "$(sed -n 's/^plan *\([0-9]*\) of .*/\1/p' "$given")"
 yes "built objects" test "$objects" -gt 0
 yes "only the second build used hemocc++" test "$(cat "$W/clang.uses")" = 0 -a "$(cat "$W/hemod.uses")" -gt 0
 different=() ids=() unstable=()
