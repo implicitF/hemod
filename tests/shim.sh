@@ -22,7 +22,8 @@ int main(int c, char **v) { struct timespec a, b; pid_t p; (void)c; clock_gettim
 	printf("%ld\n", ((b.tv_sec - a.tv_sec) * 1000000000L + b.tv_nsec - a.tv_nsec) / 2000 / 1000); }
 C
 echo 'int main(void) { return 0; }' > nop.c
-cc -o show show.c && cc -o spawn spawn.c && cc -O2 -o nop nop.c || exit 1
+printf '#include <unistd.h>\nint main(int c, char **v) { (void)c; execv(v[1], v + 1); return 1; }\n' > empty.c # a wrapper that does nothing
+cc -o show show.c && cc -o spawn spawn.c && cc -O2 -o nop nop.c && cc -O2 -o empty empty.c || exit 1
 mkdir p1 p2 && cp show p1/clang++ && cp show p1/clang && cp show p2/clang++ && cp show p2/other
 
 echo "wrapper"
@@ -63,11 +64,13 @@ if [[ -e /usr/lib/ccache/bin/clang++ ]]; then
 	PATH=/usr/lib/ccache/bin:$PATH "$BIN/hemocc++" -O2 -c a.cpp -o c1.o
 	is "ccache: hemocc++ reuses what clang++ stored" "$before $(hits)" "0 1"
 fi
-# The best of three rounds, so that a busy machine doesn't make this fail.
-best() { for _ in 1 2 3; do "$@"; done | sort -n | head -1; }
-direct=$(best ./spawn "$W/nop"); wrapped=$(HEMOD_REAL_CXX=$W/nop best ./spawn "$BIN/hemocc++")
-echo "        extra time per call: $((wrapped - direct)) microseconds"
-yes "extra time per call is under 1 ms" test $((wrapped - direct)) -lt 1000
+# On a busy machine, starting any program takes longer, and a wrapper is one more. So
+# this takes off the time of a wrapper that does nothing, from the same round. The middle
+# one of three rounds counts.
+own() { local e; e=$(./spawn "$W/empty" "$W/nop"); echo "$(($(HEMOD_REAL_CXX=$W/nop ./spawn "$BIN/hemocc++") - e)) $((e - $(./spawn "$W/nop")))"; }
+read -r mine any < <(for _ in 1 2 3; do own; done | sort -n | sed -n 2p)
+echo "        time per call: $mine microseconds, and $any for any wrapper"
+yes "its own time per call is under 1 ms" test "$mine" -lt 1000
 
 echo "key"
 key() { local c=$1; shift; "$BIN/hemod-key" -- "$c" -MD -MF x.d "$@"; } # every compile that may use a PCH has these two
@@ -110,7 +113,7 @@ for o in "" "-MD" "-MF x.d" "-MD -MT x.o"; do is "refused: \"$o\" doesn't say ev
 for o in -MMD -E -S -M -MM -x - -- -### -emit-llvm -emit-ast --preprocess --assemble --precompile --analyze -Wp,-E \
 	-include -includeconf.h --include=conf.h -imacros -Wp,-include,conf.h -Wp,-DA,-include,conf.h -Wp,-D -Wp,-DA,-U -Wp,-imacros,conf.h \
 	-include-pch -emit-pch -fpch-codegen -Xclang -Xclang=-include --config=p.cfg --config-user-dir=x --no-default-config -mcpu=help -mtune=help -frounding-math -ftrapping-math \
-	-fmodules -fmodule-file=x -fcxx-modules -fprebuilt-module-path=. -fsyntax-only -fplugin=x.so -fsanitize=undefined -fsanitize-ignorelist=x \
+	-fcheck-new -fcxx-exceptions -fno-cxx-module -fmodules -fmodule-file=x -fcxx-modules -fprebuilt-module-path=. -fsyntax-only -fplugin=x.so -fsanitize=undefined -fsanitize-ignorelist=x \
 	-fprofile-use=x -save-temps --save-temps -save-temps=obj -no-integrated-cpp -mllvm -ObjC++ -ox.o -MFx.d -B/x --made-up; do
 	is "refused: $o" "$(key hemocc++ -O2 "$o" -c x.cpp)" "-"$'\t'"has an option hemod doesn't know to be safe: $o"
 done
@@ -128,6 +131,7 @@ accepted hemocc++ -DKF6WidgetsAddons_EXPORTS -DQT_DEPRECATED_WARNINGS_SINCE=0x70
 	-march=znver5 -mno-rdseed -mshstk -O2 -pipe -fno-operator-names -fno-exceptions -Wno-gnu-zero-variadic-macro-arguments -Wall \
 	-Werror=undef -Wdate-time -pedantic -fdiagnostics-color=always -std=c++20 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden \
 	-fno-direct-access-external-data -MD -MT a.o -MF a.d -o a.o -c /s/a.cpp
+accepted hemocc++ -fno-cxx-modules -fno-check-new -fno-cxx-exceptions -c a.cc
 accepted hemocc++ -fno-rounding-math -mno-rtm -DMAIL=me@example.org -mfpmath=sse -fpermissive -g -ggdb3 -Wp,-D_FORTIFY_SOURCE=3,-UX -flto=thin -fstack-protector-strong -pthread -D_GLIBCXX_ASSERTIONS -c a.cc
 # Every listed option must be one Clang knows. A typo here would only cost speed, but should not go unnoticed.
 yes "options that take a value agree with Clang" test -z "$(touch value.cpp real.cpp; for o in -D -U -I -isystem -iquote -idirafter; do
