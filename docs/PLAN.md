@@ -394,7 +394,7 @@ To repeat it: [`bench/m0/bench.py`](../bench/m0/bench.py). Raw results are next 
 | 1,973 | 52 | a project header sets a macro that the PCH's headers use |
 | 1,813 | 81 | set a macro before their last system include |
 
-Relaxing the first two was tried and gains almost nothing, because most of those sources then fail another rule. A few packages get no PCH only because of an option that the key doesn't know ([#33](https://github.com/implicitF/hemod/issues/33)).
+Relaxing the first two was tried and gains almost nothing, because most of those sources then fail another rule. A few packages get no PCH only because of an option that the key doesn't know ([#33](https://github.com/implicitF/hemod/issues/33)). Three of those options are accepted since then: `-fno-cxx-modules`, `-fno-check-new` and `-fno-cxx-exceptions`. They only turn something off, and the PCH is built with them too. Only `qca` 2.3.12 gains from it, with a PCH for 19 of its 52 compiles, and comes out identical. `highway` and `gamescope` then fail other rules and still get none. `-include`, `-Xclang` and `-x` can do anything, so they stay refused.
 
 **Where it pays off:** on this processor, only in packages where many compiles share a PCH. At 32 jobs, all ten identical packages with 80 or more of them are faster, by 1.36x in the middle, from 1.04x to 1.66x. With 40 to 79 it is about even, and with fewer most get slower, down to 0.65x for `kcodecs`. Planning and building the PCHs usually takes one to three seconds, up to ten in `digikam`, and compiles that could use one wait for it. The allowlist therefore matters for speed too: only enable what was measured. A rule in the planner that skips small packages could help ([#26](https://github.com/implicitF/hemod/issues/26)).
 

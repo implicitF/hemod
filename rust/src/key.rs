@@ -28,7 +28,7 @@ const WITH_VALUE: &[&str] = &["-D", "-U", "-I", "-isystem", "-iquote", "-idiraft
 #[rustfmt::skip]
 const EXACT: &[&str] = &[
     "-pthread", "-pipe", "-pedantic", "-pedantic-errors", "-ansi", "-w", "-nostdinc", "-nostdinc++",
-    "-Qunused-arguments", "-fno-rounding-math", "-fno-trapping-math", "-O", "-O0", "-O1", "-O2", "-O3", "-O4", "-Os", "-Oz", "-Og", "-Ofast", "-g", "-g0", "-g1", "-g2", "-g3", "-gline-tables-only", "-gcolumn-info",
+    "-Qunused-arguments", "-fno-rounding-math", "-fno-trapping-math", "-fno-cxx-modules", "-fno-check-new", "-fno-cxx-exceptions", "-O", "-O0", "-O1", "-O2", "-O3", "-O4", "-Os", "-Oz", "-Og", "-Ofast", "-g", "-g0", "-g1", "-g2", "-g3", "-gline-tables-only", "-gcolumn-info",
 ];
 
 /// Accepted with anything after them. -W is handled separately because of -Wp.
