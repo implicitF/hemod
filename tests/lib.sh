@@ -130,6 +130,8 @@ PF=$(basename "$E" .ebuild) CAT=$(basename "$(dirname "$(dirname "$E")")")
 
 C=$W/config; mkdir -p "$C/etc"; cp -rL /etc/portage "$C/etc/portage" 2>/dev/null
 rm -rf "$C/etc/portage/make.profile"; ln -s "$(readlink -f /etc/portage/make.profile)" "$C/etc/portage/make.profile"
+# With MARCH=skylake, for example, builds as if this system named its processor.
+[[ ! $MARCH ]] || grep -rlZ -e '-march=native' "$C/etc/portage" | xargs -0r sed -i "s/-march=native/-march=$MARCH/g"
 mkdir -p "$C/etc/portage/env"; echo "source '$ROOT/portage/bashrc'" >> "$C/etc/portage/bashrc"
 sed "s#=\"hemocc#=\"$BIN/hemocc#; s#=\"hemod-plan#=\"$PLAN#; s#^\(HEMOD_ALLOWLIST\)=.*#\1=\"$C/allow\"#; s#^\(HEMOD_VERIFIED\)=.*#\1=\"$C/verified\"#" "$ROOT/portage/env/hemod.conf" > "$C/etc/portage/env/hemod-test.conf"
 # Not just the compiler: this system's own settings may have hemod on for the package.

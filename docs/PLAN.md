@@ -223,15 +223,27 @@ A comparison builds the package at least twice, which is slow on the computers t
 
 **What it takes:**
 1. **An explicit processor on the slow computer**, such as `-march=skylake`. `-march=native` means another processor on each computer, and gives other flags. `record.sh` refuses it.
-2. **An exact copy of its system** on the fast one: programs, libraries and headers, `/etc/portage`, `/etc/clang`, the list of installed packages and the package repositories, but no home directories, keys or network settings. The same package versions and USE flags aren't enough, because the record has checksums of Clang and of every header. Two computers that compiled their own Clang can't be expected to match.
+2. **An exact copy of its system** on the fast one: programs, libraries and headers, `/etc/portage`, `/etc/clang`, the list of installed packages and the package repositories, but no home directories, keys or network settings. `tests/target/copy.sh HOST ROOT` makes it over ssh, and brings it up to date later. It reads as a normal user there, so it can't copy a file that only root may read. The same package versions and USE flags aren't enough, because the record has checksums of Clang and of every header. Two computers that compiled their own Clang can't be expected to match.
 3. **The comparison inside that copy:** `tests/target/record.sh ROOT OUT CATEGORY/PACKAGE-VERSION` starts `tests/compare-package.sh --record` in it with bubblewrap, as a normal user, without network, and with the copy read-only. The fast computer's own packages and `/etc/portage` play no part.
 4. **The records**, copied to `/etc/portage/hemod.verified` on the slow computer, which has the same version of `hemod`. Its planner checks them like its own. If anything differs, the package builds with Clang alone.
 5. **A new copy after each update** of the slow computer. Each computer needs its own copy and its own records.
 
 **What was tried:** a system made from Gentoo's own stage 3 and binary packages with `-march=skylake`, which shares nothing with the 9950X3D's (`tests/target/build.sh`). The 9950X3D made records for `box2d` and `kwidgetsaddons` in it. A virtual machine on the same computer, with Skylake as its processor model, 4 threads and 8 GB, then built both, with and without `hemod` (`tests/target.sh`). That was before records got their present format, and it hasn't been repeated since. All 14 checks passed: both records were accepted, as many compiles used a PCH as recorded, and the installed files were identical. A changed system header and `-march=native` were both refused, with the reason in the build log.
 
+**On a real laptop** (2026-12-30): the T480 has its own Gentoo with a KDE desktop, 1,230 packages, and versions of glibc and Clang's build that the 9950X3D no longer has. It builds with `-march=native`, so `MARCH=skylake` changed that for this test, on both computers and only in a scratch copy of Portage's settings. Nothing was installed there.
+
+| | 9950X3D: making the record | T480: accepted | T480: Clang | T480: with `hemod` |
+|---|---|---|---|---|
+| `kwidgetsaddons` 6.32.0 | 68 s | yes, 85 compiles with a PCH | 146 s | 68 s |
+| `solid` 6.32.0 | 73 s | yes, 84 compiles with a PCH | 149 s | 81 s |
+
+* The times on the T480 are one build each, with all phases from configure to install.
+* On the T480, `tests/compare-package.sh --use RECORD` built each package with and without `hemod`. Every file was identical, and no function called anything else.
+* Copying the system took about a minute over a 1 Gbit/s network, 6.6 GB in all, and 8 seconds when little had changed.
+* Making a record on the T480 itself takes over 6 minutes for `kwidgetsaddons`.
+
 **What is missing:**
-* A run with a real laptop, and a script that makes the copy and checks that it is one.
+* `emerge` as root with such a record on a laptop. The run above was with `ebuild`, as a normal user.
 * Ready-made records for a fixed set of packages. If every computer installs the same binary packages of Clang, GCC, glibc, Qt and so on, one record fits all of them. That could suit a distribution that compiles only some packages itself.
 * Objects from the two computers must not be compared with each other. Clang calculates constants such as `sin(1.0)` with the C library of the computer it runs on, so they can differ without any PCH. Both builds of a comparison run on the same computer, which is all it needs.
 
