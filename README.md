@@ -8,14 +8,14 @@ Many C++ packages re-read the same Qt and standard library headers in every file
 
 ## Status
 
-**It works in tests, and is most useful with few jobs.** It has been tested in a virtual Gentoo system, timed on a laptop, and is now installed on one real desktop, where it built [its first two packages](docs/PLAN.md#on-a-real-system). The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
+**It works in tests, and is most useful with few jobs.** It has been tested in a virtual Gentoo system, timed on a laptop, and is now installed on a real desktop and on that laptop, where it built [its first two packages](docs/PLAN.md#on-a-real-system). The design and milestones are in [docs/PLAN.md](docs/PLAN.md).
 
 - **Done:** Milestone 0, a hand-made test to see whether the idea pays off.
 - **Done:** Milestone 1, the compiler wrapper and the Portage hooks.
 - **Done:** Milestone 2, the planner that finds the shared headers and builds the precompiled ones. They are off by default, and only packages in an [allowlist](portage/hemod.allow) get them.
 - **Done:** Milestone 3, strict records. If anything has changed since a package was compared, it builds without precompiled headers.
 - **Done:** Milestone 4, 271 packages looked at, 135 compared, 52 timed, and tests in a virtual machine.
-- **In progress:** Milestone 5. Benchmarks on a laptop and with 2 and 4 cores are done, and four gaps in the records are closed. The planner and the wrapper are now in Rust, and [give the same results](docs/PLAN.md#the-rust-port) as the earlier versions. `hemod` is now in use on a real system, with two packages so far.
+- **In progress:** Milestone 5. Benchmarks on a laptop and with 2 and 4 cores are done, and four gaps in the records are closed. The planner and the wrapper are now in Rust, and [give the same results](docs/PLAN.md#the-rust-port) as the earlier versions. `hemod` is now in use on two real systems, with two packages so far.
 
 ## Results so far
 
@@ -59,7 +59,7 @@ None, until you say so. A package only gets precompiled headers if:
 
 [`portage/hemod.allow`](portage/hemod.allow) lists the versions that were checked, and [`verified/`](verified) has the record for each. It says whether any object or installed file differs, and whether any function calls something else. It also locks what that result depends on: Clang itself, the flags, and a checksum of every file that those compiles read. After an update of Clang, GCC, glibc or Qt, or with a patch of your own, the record is stale. The package then builds normally, and Portage shows what changed. Some changes only show during the build, such as a new header that hides an old one, or another version of `moc`. Each compile is checked for those when it is done.
 
-The records here only fit the machine they were made on. Even a system with the same Clang, glibc and Qt can have other packages whose headers get used, so make your own, as in the next section. Don't do that on a slow computer: a faster one can make them for it, but only inside an exact copy of its system. That worked for a T480, whose records took this project's fast computer about 70 seconds each. [The plan](docs/PLAN.md#records-from-another-computer) says how, and what is still missing.
+The records here only fit the machine they were made on. Even a system with the same Clang, glibc and Qt can have other packages whose headers get used, so make your own, as in the next section. Don't do that on a slow computer: a faster one can make them for it, but only inside an exact copy of its system. That worked for a T480, whose records took this project's fast computer about 70 seconds each. It now has both packages installed with them. [The plan](docs/PLAN.md#records-from-another-computer) says how, and what is still missing.
 
 `hemod` doesn't use ccache for compiles with a precompiled header, so if you often build the same version again, plain Clang with ccache can be faster.
 
